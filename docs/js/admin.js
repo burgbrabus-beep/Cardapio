@@ -1,0 +1,574 @@
+(() => {
+  'use strict';
+
+  const CFG = window.BRABUS_CONFIG || {};
+  const DEMO = !CFG.SUPABASE_URL || !CFG.SUPABASE_ANON_KEY || !window.supabase;
+  let categorias = [];   // vêm do banco: { slug, nome, subtitulo, ordem, ativo, eh_combo }
+  const ehCombo = (slug) => !!categorias.find((c) => c.slug === slug)?.eh_combo;
+  function criarSlug(nome) {
+    const base = String(nome).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 34) || 'categoria';
+    let slug = base.length < 2 ? `${base}-cat` : base, n = 2;
+    while (categorias.some((c) => c.slug === slug)) slug = `${base}-${n++}`;
+    return slug;
+  }
+  const ABERTOS = ['aguardando_pagamento', 'pago', 'recebido', 'em_preparo', 'saiu_para_entrega'];
+  const STATUS = {
+    aguardando_pagamento: { nome: 'Aguardando pagamento', tom: 'espera' },
+    pago:                 { nome: 'Novo · pago',          tom: 'novo',  proximo: ['em_preparo', 'Começar preparo'] },
+    recebido:             { nome: 'Novo · paga na entrega', tom: 'novo', proximo: ['em_preparo', 'Começar preparo'] },
+    em_preparo:           { nome: 'Em preparo',           tom: 'andamento', proximo: ['saiu_para_entrega', 'Saiu para entrega'] },
+    saiu_para_entrega:    { nome: 'Saiu para entrega',    tom: 'andamento', proximo: ['entregue', 'Marcar como entregue'] },
+    entregue:             { nome: 'Entregue',             tom: 'fim' },
+    cancelado:            { nome: 'Cancelado',            tom: 'erro' },
+    pagamento_recusado:   { nome: 'Pagamento recusado',   tom: 'erro' }
+  };
+
+  // ---------- utilidades ----------
+  const $ = (s) => document.querySelector(s);
+  const brl = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const digitos = (s) => String(s || '').replace(/\D/g, '');
+  const numero = (s) => { const n = parseFloat(String(s ?? '').replace(/[^\d,.-]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')); return isFinite(n) ? n : NaN; };
+  const decimal = (v) => Number(v || 0).toFixed(2).replace('.', ',');
+  const hora = (iso) => new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const tel = (t) => { const d = digitos(t); return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : d; };
+  const zap = (t) => { const d = digitos(t); return d.startsWith('55') && d.length > 11 ? d : `55${d}`; };
+  let timerAviso;
+  function avisar(msg, erro = false) {
+    const a = $('#aviso'); a.textContent = msg; a.classList.toggle('erro', erro); a.classList.add('ver');
+    clearTimeout(timerAviso); timerAviso = setTimeout(() => a.classList.remove('ver'), 2600);
+  }
+  function erroLegivel(e) {
+    const m = String(e?.message || e || '');
+    if (/invalid login credentials/i.test(m)) return 'E-mail ou senha incorretos.';
+    if (/email not confirmed/i.test(m)) return 'Confirme o e-mail antes de entrar (veja sua caixa de entrada).';
+    if (/rate limit|too many/i.test(m)) return 'Muitas tentativas. Espere um pouco e tente de novo.';
+    if (/password should be/i.test(m)) return 'A senha precisa ter pelo menos 8 caracteres.';
+    if (/failed to fetch|network/i.test(m)) return 'Sem conexão. Confira a internet.';
+    return 'Não deu certo. Tente de novo.';
+  }
+
+  // Reduz a foto do celular para no máximo 900 px antes de enviar (fica leve e rápida).
+  async function reduzirFoto(arquivo) {
+    const img = await createImageBitmap(arquivo);
+    const escala = Math.min(1, 900 / Math.max(img.width, img.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.width * escala); c.height = Math.round(img.height * escala);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.85));
+  }
+
+  // ---------- dados: Supabase (real) ou memória (demonstração) ----------
+  const api = DEMO ? apiDemo() : apiReal();
+
+  function apiReal() {
+    const sb = window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY);
+    const ok = ({ data, error }) => { if (error) throw error; return data; };
+    return {
+      aoMudarSessao: (fn) => sb.auth.onAuthStateChange((evento, sessao) => fn(evento, sessao)),
+      sessao: async () => (await sb.auth.getSession()).data.session,
+      entrar: async (email, senha) => ok(await sb.auth.signInWithPassword({ email, password: senha })),
+      sair: async () => { await sb.auth.signOut(); },
+      recuperar: async (email) => ok(await sb.auth.resetPasswordForEmail(email, { redirectTo: location.href.split('#')[0] })),
+      novaSenha: async (senha) => ok(await sb.auth.updateUser({ password: senha })),
+      ehAdmin: async () => ok(await sb.rpc('eh_admin')) === true,
+      produtos: async () => ok(await sb.from('produtos').select('*').order('categoria').order('ordem').order('id')),
+      categorias: async () => ok(await sb.from('categorias').select('*').order('ordem').order('nome')),
+      salvarCategoria: async (c, novo) => (novo
+        ? ok(await sb.from('categorias').insert(c))
+        : ok(await sb.from('categorias').update({ nome: c.nome, subtitulo: c.subtitulo, eh_combo: c.eh_combo, ativo: c.ativo, ordem: c.ordem }).eq('slug', c.slug))),
+      excluirCategoria: async (slug) => ok(await sb.from('categorias').delete().eq('slug', slug)),
+      salvarProduto: async (p) => {
+        const campos = { categoria: p.categoria, nome: p.nome, descricao: p.descricao, preco: p.preco, ativo: p.ativo, imagem_url: p.imagem_url, itens_combo: p.itens_combo };
+        return p.id ? ok(await sb.from('produtos').update(campos).eq('id', p.id)) : ok(await sb.from('produtos').insert(campos));
+      },
+      disponivel: async (id, ativo) => ok(await sb.from('produtos').update({ ativo }).eq('id', id)),
+      excluirProduto: async (id) => ok(await sb.from('produtos').delete().eq('id', id)),
+      enviarFoto: async (arquivo) => {
+        const blob = await reduzirFoto(arquivo);
+        const nome = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
+        ok(await sb.storage.from('produtos').upload(nome, blob, { contentType: 'image/jpeg', upsert: false }));
+        return sb.storage.from('produtos').getPublicUrl(nome).data.publicUrl;
+      },
+      pedidos: async () => ok(await sb.from('pedidos').select('*').order('criado_em', { ascending: false }).limit(80)),
+      statusPedido: async (id, status) => ok(await sb.from('pedidos').update({ status }).eq('id', id)),
+      config: async () => ok(await sb.from('configuracoes').select('*').eq('id', 1).single()),
+      salvarConfig: async (c) => ok(await sb.from('configuracoes').update({ ...c, atualizado_em: new Date().toISOString() }).eq('id', 1))
+    };
+  }
+
+  function apiDemo() {
+    let logado = false;
+    let prods = (window.CARDAPIO_DEMO || []).map((p, i) => ({ itens_combo: null, ...p, ativo: true, ordem: i, imagem_url: null }));
+    let cats = (window.CATEGORIAS_DEMO || []).map((c) => ({ ...c }));
+    let cfg = { loja_aberta: true, taxa_entrega: CFG.TAXA_ENTREGA ?? 5, pedido_minimo: 0, texto_horario: '', whatsapp: '' };
+    const agora = Date.now();
+    let peds = [
+      { id: 'd1', numero: 12, criado_em: new Date(agora - 4 * 60e3).toISOString(), status: 'pago', cliente_nome: 'Cliente de exemplo', cliente_telefone: '87999990000',
+        endereco: { rua: 'Rua Exemplo', numero: '100', bairro: 'Centro', referencia: 'Portão laranja' }, itens: [{ nome: 'Rainha da Brasa', qtd: 2, preco: 36.9, obs: 'sem cebola' }, { nome: 'Refrigerante lata', qtd: 2, preco: 6 }],
+        subtotal: 85.8, taxa_entrega: 5, total: 90.8, forma_pagamento: 'pix', pagamento_detalhe: null, observacoes: '' },
+      { id: 'd2', numero: 11, criado_em: new Date(agora - 18 * 60e3).toISOString(), status: 'em_preparo', cliente_nome: 'Outro cliente', cliente_telefone: '87988887777',
+        endereco: { rua: 'Av. Exemplo', numero: '25', bairro: 'Bairro Novo' }, itens: [{ nome: 'Dog Brabo', qtd: 1, preco: 22.9 }, { nome: 'Batata Clássica', qtd: 1, preco: 18.9 }],
+        subtotal: 41.8, taxa_entrega: 5, total: 46.8, forma_pagamento: 'entrega', pagamento_detalhe: { entrega_tipo: 'dinheiro', precisa_troco: true, troco_para: 50, troco: 3.2 }, observacoes: 'Interfone quebrado' },
+      { id: 'd3', numero: 10, criado_em: new Date(agora - 95 * 60e3).toISOString(), status: 'entregue', cliente_nome: 'Cliente de ontem', cliente_telefone: '87977776666',
+        endereco: { rua: 'Rua Teste', numero: '8', bairro: 'Centro' }, itens: [{ nome: 'Brabo Duplo', qtd: 1, preco: 42.9 }], subtotal: 42.9, taxa_entrega: 5, total: 47.9, forma_pagamento: 'cartao', pagamento_detalhe: null }
+    ];
+    const espera = () => new Promise((ok) => setTimeout(ok, 150));
+    return {
+      aoMudarSessao: () => {},
+      sessao: async () => (logado ? { user: { email: 'demo' } } : null),
+      entrar: async () => { await espera(); logado = true; },
+      sair: async () => { logado = false; },
+      recuperar: async () => { await espera(); },
+      novaSenha: async () => {},
+      ehAdmin: async () => true,
+      categorias: async () => cats.map((c) => ({ ...c })).sort((a, b) => a.ordem - b.ordem),
+      salvarCategoria: async (c, novo) => { await espera(); cats = novo ? [...cats, { ...c }] : cats.map((x) => (x.slug === c.slug ? { ...x, ...c } : x)); },
+      excluirCategoria: async (slug) => { cats = cats.filter((c) => c.slug !== slug); },
+      produtos: async () => prods.map((p) => ({ ...p })),
+      salvarProduto: async (p) => { await espera(); if (p.id) prods = prods.map((x) => (x.id === p.id ? { ...x, ...p } : x)); else prods.push({ ...p, id: Date.now(), ordem: prods.length }); },
+      disponivel: async (id, ativo) => { prods = prods.map((x) => (x.id === id ? { ...x, ativo } : x)); },
+      excluirProduto: async (id) => { prods = prods.filter((x) => x.id !== id); },
+      enviarFoto: async (arquivo) => { const b = await reduzirFoto(arquivo); return URL.createObjectURL(b); },
+      pedidos: async () => peds.map((p) => ({ ...p })),
+      statusPedido: async (id, status) => { peds = peds.map((p) => (p.id === id ? { ...p, status } : p)); },
+      config: async () => ({ ...cfg }),
+      salvarConfig: async (c) => { await espera(); cfg = { ...cfg, ...c }; }
+    };
+  }
+
+  // ---------- telas ----------
+  function mostrar(tela) {
+    ['#tela-login', '#tela-senha', '#painel-adm'].forEach((s) => { $(s).hidden = s !== tela; });
+    $('#btn-sair').hidden = tela !== '#painel-adm';
+    $('#aviso-demo').hidden = !DEMO;
+  }
+
+  async function entrarNoPainel() {
+    try {
+      if (!(await api.ehAdmin())) {
+        await api.sair();
+        mostrar('#tela-login');
+        $('#login-erro').textContent = 'Este e-mail não tem acesso ao painel da loja.';
+        return;
+      }
+    } catch (e) {
+      mostrar('#tela-login'); $('#login-erro').textContent = erroLegivel(e); return;
+    }
+    mostrar('#painel-adm');
+    abrirAba('pedidos');
+  }
+
+  // ---------- login ----------
+  $('#form-login').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const email = $('#login-email').value.trim(), senha = $('#login-senha').value;
+    const erro = $('#login-erro'); erro.textContent = '';
+    if (!email || !senha) { erro.textContent = 'Preencha e-mail e senha.'; return; }
+    const b = ev.submitter || $('#form-login button[type=submit]'); b.disabled = true; b.textContent = 'Entrando…';
+    try { await api.entrar(email, senha); $('#login-senha').value = ''; await entrarNoPainel(); }
+    catch (e) { erro.textContent = erroLegivel(e); }
+    finally { b.disabled = false; b.textContent = 'Entrar'; }
+  });
+
+  $('#btn-esqueci').addEventListener('click', async () => {
+    const email = $('#login-email').value.trim();
+    const erro = $('#login-erro');
+    if (!email) { erro.textContent = 'Digite seu e-mail acima e toque de novo em "Esqueci minha senha".'; $('#login-email').focus(); return; }
+    try { await api.recuperar(email); erro.textContent = ''; avisar('Enviamos um link para seu e-mail. Abra-o neste celular.'); }
+    catch (e) { erro.textContent = erroLegivel(e); }
+  });
+
+  $('#form-senha').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const s = $('#nova-senha').value;
+    if (s.length < 8) { $('#senha-erro').textContent = 'A senha precisa ter pelo menos 8 caracteres.'; return; }
+    try { await api.novaSenha(s); $('#nova-senha').value = ''; avisar('Senha alterada!'); await entrarNoPainel(); }
+    catch (e) { $('#senha-erro').textContent = erroLegivel(e); }
+  });
+
+  $('#btn-sair').addEventListener('click', async () => { await api.sair(); clearInterval(timerPedidos); mostrar('#tela-login'); });
+
+  // ---------- abas ----------
+  let timerPedidos;
+  function abrirAba(nome) {
+    ['pedidos', 'cardapio', 'loja'].forEach((n) => {
+      const ativo = n === nome;
+      $(`#aba-${n}`).setAttribute('aria-selected', String(ativo));
+      $(`#sec-${n}`).hidden = !ativo;
+    });
+    clearInterval(timerPedidos);
+    if (nome === 'pedidos') { carregarPedidos(); timerPedidos = setInterval(carregarPedidos, 20000); }
+    if (nome === 'cardapio') carregarProdutos();
+    if (nome === 'loja') carregarLoja();
+  }
+  ['pedidos', 'cardapio', 'loja'].forEach((n) => $(`#aba-${n}`).addEventListener('click', () => abrirAba(n)));
+  $('.adm-abas').addEventListener('keydown', (e) => {
+    if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+    const abas = [...document.querySelectorAll('.adm-abas [role=tab]')];
+    const i = abas.indexOf(document.activeElement); if (i < 0) return;
+    const prox = abas[(i + (e.key === 'ArrowRight' ? 1 : abas.length - 1)) % abas.length];
+    prox.focus(); prox.click();
+  });
+
+  // ---------- PEDIDOS ----------
+  let filtro = 'abertos';
+  let pedidosCache = [];
+  const abertosDetalhe = new Set();
+
+  document.querySelectorAll('[data-filtro]').forEach((b) => b.addEventListener('click', () => {
+    filtro = b.dataset.filtro;
+    document.querySelectorAll('[data-filtro]').forEach((x) => x.classList.toggle('ativo', x === b));
+    renderPedidos();
+  }));
+
+  async function carregarPedidos() {
+    try { pedidosCache = await api.pedidos(); renderPedidos(); }
+    catch (e) { $('#lista-pedidos').innerHTML = `<p class="vazio">${esc(erroLegivel(e))}</p>`; }
+  }
+
+  function textoPagamento(p) {
+    if (p.forma_pagamento !== 'entrega') return `Pago online · ${{ pix: 'Pix', cartao: 'Cartão', mercadopago: 'Mercado Pago' }[p.forma_pagamento] || ''}`;
+    const d = p.pagamento_detalhe || {};
+    const tipo = { dinheiro: 'Dinheiro', cartao: 'Maquininha', pix: 'Pix' }[d.entrega_tipo] || '';
+    if (d.entrega_tipo === 'dinheiro' && d.precisa_troco) return `Na entrega · Dinheiro · troco p/ ${brl(d.troco_para)} (levar ${brl(d.troco)})`;
+    if (d.entrega_tipo === 'dinheiro') return 'Na entrega · Dinheiro · sem troco';
+    return `Na entrega · ${tipo}`;
+  }
+
+  function mensagemCliente(p) {
+    const nome = String(p.cliente_nome || '').split(' ')[0];
+    const m = {
+      em_preparo: `Oi, ${nome}! Seu pedido #${p.numero} da BrabusBurg já está em preparo.`,
+      saiu_para_entrega: `Oi, ${nome}! Seu pedido #${p.numero} da BrabusBurg saiu para entrega e já já chega aí!`,
+      entregue: `Obrigado por pedir na BrabusBurg, ${nome}! Bom apetite!`
+    }[p.status] || `Oi, ${nome}! Aqui é da BrabusBurg, sobre o seu pedido #${p.numero}.`;
+    return `https://wa.me/${zap(p.cliente_telefone)}?text=${encodeURIComponent(m)}`;
+  }
+
+  function renderPedidos() {
+    const lista = pedidosCache.filter((p) => (filtro === 'abertos' ? ABERTOS.includes(p.status) : !ABERTOS.includes(p.status)));
+    if (!lista.length) {
+      $('#lista-pedidos').innerHTML = `<p class="vazio">${filtro === 'abertos' ? 'Nenhum pedido em andamento agora.' : 'Nenhum pedido finalizado ainda.'}</p>`;
+      return;
+    }
+    $('#lista-pedidos').innerHTML = lista.map((p) => {
+      const st = STATUS[p.status] || { nome: p.status, tom: 'espera' };
+      const e = p.endereco || {};
+      const end = [`${e.rua}, ${e.numero}`, e.complemento, e.bairro].filter(Boolean).join(' · ');
+      const mapa = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${e.rua}, ${e.numero} - ${e.bairro} ${e.cep || ''}`)}`;
+      const aberto = abertosDetalhe.has(p.id);
+      return `
+      <article class="ped ped-${st.tom}">
+        <header class="ped-topo">
+          <strong class="ped-num">#${esc(p.numero)}</strong>
+          <span class="ped-hora">${esc(hora(p.criado_em))}</span>
+          <span class="ped-status">${esc(st.nome)}</span>
+        </header>
+        <p class="ped-cliente">${esc(p.cliente_nome)} · <a href="${mensagemCliente(p)}" target="_blank" rel="noopener">${esc(tel(p.cliente_telefone))}</a></p>
+        <ul class="ped-itens">${(p.itens || []).map((i) => `<li>${esc(i.qtd)}× ${esc(i.nome)}${i.obs ? ` <em>(${esc(i.obs)})</em>` : ''}</li>`).join('')}</ul>
+        <p class="ped-total"><strong>${brl(p.total)}</strong> · ${esc(textoPagamento(p))}</p>
+        ${p.status === 'aguardando_pagamento' ? '<p class="ped-alerta">Ainda não pago. Não prepare.</p>' : ''}
+        <button type="button" class="link" data-detalhe="${esc(p.id)}" aria-expanded="${aberto}">${aberto ? 'Esconder endereço' : 'Ver endereço'}</button>
+        ${aberto ? `<div class="ped-detalhe">
+          <p>${esc(end)}${e.cep ? ` · CEP ${esc(e.cep)}` : ''}</p>
+          ${e.referencia ? `<p>Ref.: ${esc(e.referencia)}</p>` : ''}
+          ${p.observacoes ? `<p>Obs.: ${esc(p.observacoes)}</p>` : ''}
+          <p><a href="${mapa}" target="_blank" rel="noopener">Abrir no mapa</a></p>
+        </div>` : ''}
+        <div class="ped-acoes">
+          ${st.proximo ? `<button type="button" class="btn-principal" data-status="${esc(p.id)}" data-novo="${st.proximo[0]}">${esc(st.proximo[1])}</button>` : ''}
+          ${['em_preparo', 'saiu_para_entrega', 'entregue'].includes(p.status) ? `<a class="btn-zap" href="${mensagemCliente(p)}" target="_blank" rel="noopener">Avisar cliente no WhatsApp</a>` : ''}
+          ${ABERTOS.includes(p.status) ? `<button type="button" class="btn-perigo-mini" data-status="${esc(p.id)}" data-novo="cancelado">Cancelar pedido</button>` : ''}
+        </div>
+      </article>`;
+    }).join('');
+  }
+
+  const confirmando = new Map();
+  $('#lista-pedidos').addEventListener('click', async (ev) => {
+    const det = ev.target.closest('[data-detalhe]');
+    if (det) { const id = det.dataset.detalhe; abertosDetalhe.has(id) ? abertosDetalhe.delete(id) : abertosDetalhe.add(id); renderPedidos(); return; }
+    const b = ev.target.closest('[data-status]');
+    if (!b) return;
+    const { status: id, novo } = b.dataset;
+    if (novo === 'cancelado' && confirmando.get(id) !== true) {
+      confirmando.set(id, true); b.textContent = 'Toque de novo para cancelar';
+      setTimeout(() => { confirmando.delete(id); if (b.isConnected) b.textContent = 'Cancelar pedido'; }, 4000);
+      return;
+    }
+    confirmando.delete(id);
+    b.disabled = true;
+    try { await api.statusPedido(id, novo); avisar(`Pedido: ${STATUS[novo].nome}`); await carregarPedidos(); }
+    catch (e) { avisar(erroLegivel(e), true); b.disabled = false; }
+  });
+
+  // ---------- CARDÁPIO ----------
+  let produtosCache = [];
+  async function carregarProdutos() {
+    try { [produtosCache, categorias] = await Promise.all([api.produtos(), api.categorias()]); renderProdutos(); }
+    catch (e) { $('#lista-produtos').innerHTML = `<p class="vazio">${esc(erroLegivel(e))}</p>`; }
+  }
+  function renderProdutos() {
+    $('#lista-produtos').innerHTML = categorias.map((c) => {
+      const itens = produtosCache.filter((p) => p.categoria === c.slug);
+      return `<h2 class="adm-cat">${esc(c.nome)} <small>${itens.length}${c.ativo ? '' : ' · escondida'}</small></h2>
+        <ul class="adm-prods">${itens.map((p) => `
+          <li class="adm-prod${p.ativo ? '' : ' esgotado'}">
+            <button type="button" class="adm-prod-abrir" data-editar="${p.id}" aria-label="Editar ${esc(p.nome)}">
+              <span class="adm-prod-foto">${p.imagem_url ? `<img src="${esc(p.imagem_url)}" alt="">` : ''}</span>
+              <span class="adm-prod-info"><strong>${esc(p.nome)}</strong><span>${brl(p.preco)}${p.ativo ? '' : ' · esgotado'}</span>${p.itens_combo?.length ? `<span class="adm-prod-combo">${esc(descreverCombo(p.itens_combo))}</span>` : ''}</span>
+            </button>
+            <label class="chave mini" title="Disponível">
+              <input type="checkbox" data-ativo="${p.id}"${p.ativo ? ' checked' : ''} aria-label="${esc(p.nome)} disponível">
+              <span class="chave-trilho" aria-hidden="true"></span>
+            </label>
+          </li>`).join('') || '<li class="vazio-mini">Nenhum produto nesta categoria.</li>'}</ul>`;
+    }).join('');
+  }
+  $('#lista-produtos').addEventListener('change', async (ev) => {
+    const c = ev.target.closest('[data-ativo]'); if (!c) return;
+    const id = Number(c.dataset.ativo) || c.dataset.ativo;
+    try { await api.disponivel(id, c.checked); avisar(c.checked ? 'Voltou para o cardápio' : 'Marcado como esgotado'); await carregarProdutos(); }
+    catch (e) { c.checked = !c.checked; avisar(erroLegivel(e), true); }
+  });
+  $('#lista-produtos').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-editar]'); if (!b) return;
+    abrirProduto(produtosCache.find((p) => String(p.id) === b.dataset.editar));
+  });
+  $('#btn-novo').addEventListener('click', () => abrirProduto(null));
+
+  // ---------- editar produto ----------
+  let editando = null;
+  let fotoNova = null;
+  let excluirArmado = false;
+  let combo = [];   // [{ id, qtd }]
+  function descreverCombo(lista) {
+    return (lista || []).map((i) => `${i.qtd}x ${produtosCache.find((p) => String(p.id) === String(i.id))?.nome || 'item removido'}`).join(' + ');
+  }
+  function renderCombo() {
+    if (/combo/.test($('#prod-erro').textContent)) $('#prod-erro').textContent = '';
+    const visivel = ehCombo($('#prod-cat').value);
+    $('#combo-editor').hidden = !visivel;
+    if (!visivel) return;
+    $('#combo-itens').innerHTML = combo.map((i, n) => {
+      const p = produtosCache.find((x) => String(x.id) === String(i.id));
+      return `<li>
+        <span class="combo-nome">${esc(p?.nome || 'Item removido')}${p && !p.ativo ? ' <em>(esgotado)</em>' : ''}</span>
+        <div class="stepper horizontal" role="group" aria-label="Quantidade de ${esc(p?.nome || 'item')}">
+          <button type="button" data-combo-menos="${n}" aria-label="Tirar um">−</button><span>${i.qtd}</span><button type="button" data-combo-mais="${n}" aria-label="Pôr mais um">+</button>
+        </div>
+      </li>`;
+    }).join('') || '<li class="vazio-mini">Nenhum item ainda. Adicione pelo menos 2.</li>';
+    const usados = new Set(combo.map((i) => String(i.id)));
+    $('#combo-add').innerHTML = '<option value="">Escolha um produto…</option>' + categorias.filter((c) => !c.eh_combo).map((c) => {
+      const ops = produtosCache.filter((p) => p.categoria === c.slug && !usados.has(String(p.id)));
+      return ops.length ? `<optgroup label="${esc(c.nome)}">${ops.map((p) => `<option value="${p.id}">${esc(p.nome)} — ${brl(p.preco)}</option>`).join('')}</optgroup>` : '';
+    }).join('');
+    const separado = combo.reduce((s, i) => s + (Number(produtosCache.find((x) => String(x.id) === String(i.id))?.preco) || 0) * i.qtd, 0);
+    const preco = numero($('#prod-preco').value);
+    $('#combo-resumo').innerHTML = combo.length
+      ? `Separado sairia <strong>${brl(separado)}</strong>${preco > 0 && separado > preco ? ` · o cliente economiza <strong>${brl(separado - preco)}</strong>` : ''}`
+      : '';
+  }
+  $('#prod-cat').addEventListener('change', renderCombo);
+  $('#prod-preco').addEventListener('input', () => { if (!$('#combo-editor').hidden) renderCombo(); });
+  $('#combo-add').addEventListener('change', (e) => {
+    if (!e.target.value) return;
+    combo.push({ id: Number(e.target.value) || e.target.value, qtd: 1 }); renderCombo(); $('#combo-add').focus();
+  });
+  $('#combo-itens').addEventListener('click', (e) => {
+    const mais = e.target.closest('[data-combo-mais]'), menos = e.target.closest('[data-combo-menos]');
+    if (mais) { const i = combo[+mais.dataset.comboMais]; i.qtd = Math.min(10, i.qtd + 1); }
+    if (menos) { const n = +menos.dataset.comboMenos; combo[n].qtd -= 1; if (combo[n].qtd < 1) combo.splice(n, 1); }
+    if (mais || menos) renderCombo();
+  });
+
+  function abrirProduto(p) {
+    const primeira = categorias.find((c) => !c.eh_combo)?.slug || categorias[0]?.slug;
+    editando = p ? { ...p } : { categoria: primeira, ativo: true, imagem_url: null };
+    combo = (editando.itens_combo || []).map((i) => ({ id: i.id, qtd: Number(i.qtd) || 1 }));
+    $('#prod-cat').innerHTML = categorias.map((c) => `<option value="${esc(c.slug)}">${esc(c.nome)}</option>`).join('');
+    fotoNova = null; excluirArmado = false;
+    $('#modal-titulo').textContent = p ? 'Editar produto' : 'Novo produto';
+    $('#prod-nome').value = editando.nome || '';
+    $('#prod-desc').value = editando.descricao || '';
+    $('#prod-preco').value = p ? decimal(editando.preco) : '';
+    $('#prod-cat').value = editando.categoria;
+    $('#prod-ativo').checked = editando.ativo !== false;
+    $('#prod-erro').textContent = '';
+    $('#btn-excluir').hidden = !p;
+    $('#btn-excluir').textContent = 'Excluir produto';
+    $('#prod-foto').value = '';
+    previaFoto(editando.imagem_url);
+    renderCombo();
+    $('#modal-produto').hidden = false;
+    document.body.classList.add('travado');
+    setTimeout(() => $('#prod-nome').focus(), 50);
+  }
+  function fecharProduto() { $('#modal-produto').hidden = true; document.body.classList.remove('travado'); }
+  function previaFoto(url) {
+    $('#foto-previa').innerHTML = url ? `<img src="${esc(url)}" alt="Foto do produto">` : '<span>Sem foto</span>';
+    $('#foto-rotulo').textContent = url ? 'Trocar foto' : 'Escolher foto';
+  }
+  document.querySelectorAll('#modal-produto [data-fechar]').forEach((b) => b.addEventListener('click', fecharProduto));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#modal-produto').hidden) fecharProduto(); });
+
+  $('#prod-foto').addEventListener('change', (ev) => {
+    const f = ev.target.files?.[0]; if (!f) return;
+    if (!f.type.startsWith('image/')) { $('#prod-erro').textContent = 'Escolha uma imagem.'; return; }
+    fotoNova = f; previaFoto(URL.createObjectURL(f));
+  });
+
+  $('#form-produto').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const erro = $('#prod-erro'); erro.textContent = '';
+    const nome = $('#prod-nome').value.trim();
+    const preco = numero($('#prod-preco').value);
+    if (nome.length < 2) { erro.textContent = 'Dê um nome ao produto.'; $('#prod-nome').focus(); return; }
+    if (!(preco >= 0) || !isFinite(preco)) { erro.textContent = 'Informe o preço. Ex.: 29,90'; $('#prod-preco').focus(); return; }
+    const eCombo = ehCombo($('#prod-cat').value);
+    if (eCombo && combo.reduce((s, i) => s + i.qtd, 0) < 2) { erro.textContent = 'Um combo precisa ter pelo menos 2 itens.'; $('#combo-add').focus(); return; }
+    const b = $('#btn-salvar-prod'); b.disabled = true; b.textContent = fotoNova ? 'Enviando foto…' : 'Salvando…';
+    try {
+      let imagem_url = editando.imagem_url || null;
+      if (fotoNova) imagem_url = await api.enviarFoto(fotoNova);
+      await api.salvarProduto({
+        id: editando.id, nome, preco: Math.round(preco * 100) / 100,
+        descricao: $('#prod-desc').value.trim() || null, categoria: $('#prod-cat').value,
+        ativo: $('#prod-ativo').checked, imagem_url,
+        itens_combo: eCombo ? combo.map((i) => ({ id: Number(i.id) || i.id, qtd: i.qtd })) : null
+      });
+      fecharProduto(); avisar('Produto salvo!'); await carregarProdutos();
+    } catch (e) { erro.textContent = erroLegivel(e); }
+    finally { b.disabled = false; b.textContent = 'Salvar'; }
+  });
+
+  $('#btn-excluir').addEventListener('click', async () => {
+    const b = $('#btn-excluir');
+    if (!excluirArmado) {
+      excluirArmado = true; b.textContent = 'Toque de novo para excluir de vez';
+      setTimeout(() => { excluirArmado = false; if (b.isConnected) b.textContent = 'Excluir produto'; }, 4000);
+      return;
+    }
+    const emCombos = produtosCache.filter((p) => (p.itens_combo || []).some((i) => String(i.id) === String(editando.id)));
+    if (emCombos.length) { $('#prod-erro').textContent = `Este produto faz parte de: ${emCombos.map((p) => p.nome).join(', ')}. Tire ele desses combos antes de excluir (ou só desligue "Disponível").`; return; }
+    try { await api.excluirProduto(editando.id); fecharProduto(); avisar('Produto excluído'); await carregarProdutos(); }
+    catch (e) { $('#prod-erro').textContent = erroLegivel(e); }
+  });
+
+  // ---------- CATEGORIAS ----------
+  let catEditando = null;
+  function abrirCategorias() {
+    limparFormCategoria();
+    renderCategorias();
+    $('#modal-categorias').hidden = false; document.body.classList.add('travado');
+    setTimeout(() => $('#cat-titulo').focus(), 50);
+  }
+  function fecharCategorias() { $('#modal-categorias').hidden = true; document.body.classList.remove('travado'); carregarProdutos(); }
+  function limparFormCategoria() {
+    catEditando = null;
+    $('#cat-nome').value = ''; $('#cat-sub').value = ''; $('#cat-combo').checked = false; $('#cat-erro').textContent = '';
+    $('#cat-form-titulo').textContent = 'Nova categoria'; $('#cat-salvar').textContent = 'Adicionar categoria'; $('#cat-cancelar').hidden = true;
+  }
+  function renderCategorias() {
+    $('#lista-categorias').innerHTML = categorias.map((c, i) => {
+      const qtd = produtosCache.filter((p) => p.categoria === c.slug).length;
+      return `<li class="adm-catrow${c.ativo ? '' : ' escondida'}">
+        <div class="adm-catrow-info"><strong>${esc(c.nome)}</strong><span>${qtd} produto${qtd === 1 ? '' : 's'}${c.eh_combo ? ' · combos' : ''}${c.ativo ? '' : ' · escondida'}</span></div>
+        <div class="adm-catrow-acoes">
+          <button type="button" class="icone-btn" data-cat-subir="${i}" aria-label="Subir ${esc(c.nome)}"${i === 0 ? ' disabled' : ''}>↑</button>
+          <button type="button" class="icone-btn" data-cat-descer="${i}" aria-label="Descer ${esc(c.nome)}"${i === categorias.length - 1 ? ' disabled' : ''}>↓</button>
+          <button type="button" class="link" data-cat-editar="${i}">Editar</button>
+          <button type="button" class="link" data-cat-ver="${i}">${c.ativo ? 'Esconder' : 'Mostrar'}</button>
+          ${qtd ? '' : `<button type="button" class="link perigo" data-cat-excluir="${i}">Excluir</button>`}
+        </div>
+      </li>`;
+    }).join('');
+  }
+  $('#btn-categorias').addEventListener('click', abrirCategorias);
+  document.querySelectorAll('[data-fechar-cat]').forEach((b) => b.addEventListener('click', fecharCategorias));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#modal-categorias').hidden) fecharCategorias(); });
+  $('#cat-cancelar').addEventListener('click', limparFormCategoria);
+
+  $('#form-categoria').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const nome = $('#cat-nome').value.trim();
+    if (nome.length < 2) { $('#cat-erro').textContent = 'Dê um nome para a categoria.'; $('#cat-nome').focus(); return; }
+    const dados = { nome, subtitulo: $('#cat-sub').value.trim(), eh_combo: $('#cat-combo').checked };
+    try {
+      if (catEditando) await api.salvarCategoria({ ...catEditando, ...dados }, false);
+      else await api.salvarCategoria({ ...dados, slug: criarSlug(nome), ordem: (categorias.at(-1)?.ordem || 0) + 1, ativo: true }, true);
+      avisar(catEditando ? 'Categoria atualizada!' : 'Categoria criada!');
+      categorias = await api.categorias(); limparFormCategoria(); renderCategorias();
+    } catch (e) { $('#cat-erro').textContent = erroLegivel(e); }
+  });
+
+  let catExcluirArmado = null;
+  $('#lista-categorias').addEventListener('click', async (ev) => {
+    const b = ev.target.closest('button'); if (!b) return;
+    const d = b.dataset;
+    try {
+      if (d.catSubir || d.catDescer) {
+        const i = Number(d.catSubir ?? d.catDescer), j = d.catSubir ? i - 1 : i + 1;
+        const lista = categorias.slice(); [lista[i], lista[j]] = [lista[j], lista[i]];
+        await Promise.all(lista.map((c, n) => (c.ordem === n + 1 ? null : api.salvarCategoria({ ...c, ordem: n + 1 }, false))));
+      } else if (d.catEditar) {
+        catEditando = categorias[+d.catEditar];
+        $('#cat-nome').value = catEditando.nome; $('#cat-sub').value = catEditando.subtitulo || ''; $('#cat-combo').checked = !!catEditando.eh_combo;
+        $('#cat-form-titulo').textContent = `Editar "${catEditando.nome}"`; $('#cat-salvar').textContent = 'Salvar alterações'; $('#cat-cancelar').hidden = false;
+        $('#cat-nome').focus(); return;
+      } else if (d.catVer) {
+        const c = categorias[+d.catVer]; await api.salvarCategoria({ ...c, ativo: !c.ativo }, false);
+        avisar(c.ativo ? 'Categoria escondida do cardápio' : 'Categoria de volta no cardápio');
+      } else if (d.catExcluir) {
+        const c = categorias[+d.catExcluir];
+        if (catExcluirArmado !== c.slug) { catExcluirArmado = c.slug; b.textContent = 'Toque de novo'; setTimeout(() => { catExcluirArmado = null; if (b.isConnected) b.textContent = 'Excluir'; }, 4000); return; }
+        await api.excluirCategoria(c.slug); avisar('Categoria excluída');
+      } else return;
+      categorias = await api.categorias(); renderCategorias();
+    } catch (e) { avisar(erroLegivel(e), true); }
+  });
+
+  // ---------- LOJA ----------
+  function textoAberta() { $('#cfg-aberta-texto').textContent = $('#cfg-aberta').checked ? 'Loja aberta' : 'Loja fechada'; }
+  $('#cfg-aberta').addEventListener('change', textoAberta);
+  async function carregarLoja() {
+    try {
+      const c = await api.config();
+      $('#cfg-aberta').checked = !!c.loja_aberta; textoAberta();
+      $('#cfg-taxa').value = decimal(c.taxa_entrega);
+      $('#cfg-minimo').value = decimal(c.pedido_minimo);
+      $('#cfg-horario').value = c.texto_horario || '';
+      $('#cfg-whats').value = tel(digitos(c.whatsapp).replace(/^55(?=\d{10,11}$)/, ''));
+    } catch (e) { $('#loja-erro').textContent = erroLegivel(e); }
+  }
+  $('#form-loja').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const erro = $('#loja-erro'); erro.textContent = '';
+    const taxa = numero($('#cfg-taxa').value || '0'), minimo = numero($('#cfg-minimo').value || '0');
+    const w = digitos($('#cfg-whats').value);
+    if (!(taxa >= 0)) { erro.textContent = 'Taxa de entrega inválida.'; return; }
+    if (!(minimo >= 0)) { erro.textContent = 'Pedido mínimo inválido.'; return; }
+    if (w.length < 10) { erro.textContent = 'Informe o WhatsApp com DDD. É para ele que os pedidos vão.'; return; }
+    try {
+      await api.salvarConfig({
+        loja_aberta: $('#cfg-aberta').checked, taxa_entrega: Math.round(taxa * 100) / 100, pedido_minimo: Math.round(minimo * 100) / 100,
+        texto_horario: $('#cfg-horario').value.trim(), whatsapp: zap(w)
+      });
+      avisar('Configurações salvas!');
+    } catch (e) { erro.textContent = erroLegivel(e); }
+  });
+  $('#cfg-whats').addEventListener('input', (e) => { e.target.value = tel(digitos(e.target.value).slice(0, 11)); });
+
+  // ---------- início ----------
+  (async function iniciar() {
+    let recuperando = /type=recovery/.test(location.hash);
+    api.aoMudarSessao((evento) => {
+      if (evento === 'PASSWORD_RECOVERY') { recuperando = true; mostrar('#tela-senha'); }
+    });
+    if (recuperando) { mostrar('#tela-senha'); return; }
+    const s = await api.sessao().catch(() => null);
+    if (s) await entrarNoPainel(); else mostrar('#tela-login');
+  })();
+})();

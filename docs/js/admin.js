@@ -11,13 +11,20 @@
     while (categorias.some((c) => c.slug === slug)) slug = `${base}-${n++}`;
     return slug;
   }
-  const ABERTOS = ['aguardando_pagamento', 'pago', 'recebido', 'em_preparo', 'saiu_para_entrega'];
+  // Só aparecem pedidos PAGOS (online) ou para PAGAR NA ENTREGA. Não pagos e recusados ficam de fora.
+  const FILAS = {
+    novos:     ['pago', 'recebido'],
+    preparo:   ['em_preparo'],
+    entrega:   ['saiu_para_entrega'],
+    historico: ['entregue', 'cancelado']
+  };
+  const ABERTOS = [...FILAS.novos, ...FILAS.preparo, ...FILAS.entrega];
   const STATUS = {
     aguardando_pagamento: { nome: 'Aguardando pagamento', tom: 'espera' },
-    pago:                 { nome: 'Novo · pago',          tom: 'novo',  proximo: ['em_preparo', 'Começar preparo'] },
-    recebido:             { nome: 'Novo · paga na entrega', tom: 'novo', proximo: ['em_preparo', 'Começar preparo'] },
-    em_preparo:           { nome: 'Em preparo',           tom: 'andamento', proximo: ['saiu_para_entrega', 'Saiu para entrega'] },
-    saiu_para_entrega:    { nome: 'Saiu para entrega',    tom: 'andamento', proximo: ['entregue', 'Marcar como entregue'] },
+    pago:                 { nome: 'Novo · PAGO',              tom: 'novo',  proximo: ['em_preparo', 'Colocar em preparo'] },
+    recebido:             { nome: 'Novo · pagar na entrega', tom: 'novo', proximo: ['em_preparo', 'Colocar em preparo'] },
+    em_preparo:           { nome: 'Em preparo',           tom: 'andamento', proximo: ['saiu_para_entrega', 'Finalizado, enviar para entrega'] },
+    saiu_para_entrega:    { nome: 'Finalizado, indo para entrega', tom: 'andamento', proximo: ['entregue', 'Marcar como entregue'] },
     entregue:             { nome: 'Entregue',             tom: 'fim' },
     cancelado:            { nome: 'Cancelado',            tom: 'erro' },
     pagamento_recusado:   { nome: 'Pagamento recusado',   tom: 'erro' }
@@ -90,7 +97,14 @@
         ok(await sb.storage.from('produtos').upload(nome, blob, { contentType: 'image/jpeg', upsert: false }));
         return sb.storage.from('produtos').getPublicUrl(nome).data.publicUrl;
       },
-      pedidos: async () => ok(await sb.from('pedidos').select('*').order('criado_em', { ascending: false }).limit(80)),
+      pedidos: async () => ok(await sb.from('pedidos').select('*').in('status', [...ABERTOS, ...FILAS.historico]).order('criado_em', { ascending: false }).limit(80)),
+      // avisa na hora quando um pedido entra ou muda (Supabase Realtime); devolve como parar
+      aoMudarPedidos: (fn, aoConectar) => {
+        const canal = sb.channel('pedidos-painel')
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'pedidos' }, () => fn())
+          .subscribe((estado) => aoConectar(estado === 'SUBSCRIBED'));
+        return () => sb.removeChannel(canal);
+      },
       statusPedido: async (id, status) => ok(await sb.from('pedidos').update({ status }).eq('id', id)),
       config: async () => ok(await sb.from('configuracoes').select('*').eq('id', 1).single()),
       salvarConfig: async (c) => ok(await sb.from('configuracoes').update({ ...c, atualizado_em: new Date().toISOString() }).eq('id', 1))
@@ -130,7 +144,18 @@
       disponivel: async (id, ativo) => { prods = prods.map((x) => (x.id === id ? { ...x, ativo } : x)); },
       excluirProduto: async (id) => { prods = prods.filter((x) => x.id !== id); },
       enviarFoto: async (arquivo) => { const b = await reduzirFoto(arquivo); return URL.createObjectURL(b); },
-      pedidos: async () => peds.map((p) => ({ ...p })),
+      pedidos: async () => peds.filter((p) => [...ABERTOS, ...FILAS.historico].includes(p.status)).map((p) => ({ ...p })),
+      // demonstração: chega um pedido novo 12 segundos depois de entrar
+      aoMudarPedidos: (fn, aoConectar) => {
+        aoConectar(true);
+        const t = setTimeout(() => {
+          peds.unshift({ id: 'd' + Date.now(), numero: 13, criado_em: new Date().toISOString(), status: 'recebido', cliente_nome: 'Cliente de exemplo novo', cliente_telefone: '87999991111',
+            endereco: { rua: 'Rua Nova', numero: '7', bairro: 'Centro', referencia: 'Casa de esquina' }, itens: [{ nome: 'Smash Big Triplo', qtd: 1, preco: 49.9, obs: 'cheddar' }, { nome: 'Batata Tradicional (200 g)', qtd: 1, preco: 16 }],
+            subtotal: 65.9, taxa_entrega: 5, total: 70.9, forma_pagamento: 'entrega', pagamento_detalhe: { entrega_tipo: 'dinheiro', precisa_troco: true, troco_para: 100, troco: 29.1 }, observacoes: '' });
+          fn();
+        }, 12000);
+        return () => clearTimeout(t);
+      },
       statusPedido: async (id, status) => { peds = peds.map((p) => (p.id === id ? { ...p, status } : p)); },
       config: async () => ({ ...cfg }),
       salvarConfig: async (c) => { await espera(); cfg = { ...cfg, ...c }; }
@@ -157,6 +182,7 @@
     }
     mostrar('#painel-adm');
     abrirAba('pedidos');
+    iniciarAtendimento();
   }
 
   // ---------- login ----------
@@ -166,6 +192,7 @@
     const erro = $('#login-erro'); erro.textContent = '';
     if (!email || !senha) { erro.textContent = 'Preencha e-mail e senha.'; return; }
     const b = ev.submitter || $('#form-login button[type=submit]'); b.disabled = true; b.textContent = 'Entrando…';
+    destravarSom(); pedirPermissaoNotificacao();   // o toque em "Entrar" libera som e notificação
     try { await api.entrar(email, senha); $('#login-senha').value = ''; await entrarNoPainel(); }
     catch (e) { erro.textContent = erroLegivel(e); }
     finally { b.disabled = false; b.textContent = 'Entrar'; }
@@ -187,18 +214,16 @@
     catch (e) { $('#senha-erro').textContent = erroLegivel(e); }
   });
 
-  $('#btn-sair').addEventListener('click', async () => { await api.sair(); clearInterval(timerPedidos); mostrar('#tela-login'); });
+  $('#btn-sair').addEventListener('click', async () => { pararAtendimento(); await api.sair(); mostrar('#tela-login'); });
 
   // ---------- abas ----------
-  let timerPedidos;
   function abrirAba(nome) {
     ['pedidos', 'cardapio', 'loja'].forEach((n) => {
       const ativo = n === nome;
       $(`#aba-${n}`).setAttribute('aria-selected', String(ativo));
       $(`#sec-${n}`).hidden = !ativo;
     });
-    clearInterval(timerPedidos);
-    if (nome === 'pedidos') { carregarPedidos(); timerPedidos = setInterval(carregarPedidos, 20000); }
+    if (nome === 'pedidos') carregarPedidos();
     if (nome === 'cardapio') carregarProdutos();
     if (nome === 'loja') carregarLoja();
   }
@@ -212,19 +237,123 @@
   });
 
   // ---------- PEDIDOS ----------
-  let filtro = 'abertos';
+  let filtro = 'novos';
   let pedidosCache = [];
   const abertosDetalhe = new Set();
 
-  document.querySelectorAll('[data-filtro]').forEach((b) => b.addEventListener('click', () => {
-    filtro = b.dataset.filtro;
-    document.querySelectorAll('[data-filtro]').forEach((x) => x.classList.toggle('ativo', x === b));
+  document.querySelectorAll('[data-filtro]').forEach((b) => b.addEventListener('click', () => escolherFila(b.dataset.filtro)));
+  function escolherFila(nome) {
+    filtro = nome;
+    document.querySelectorAll('[data-filtro]').forEach((x) => { const at = x.dataset.filtro === nome; x.classList.toggle('ativo', at); x.setAttribute('aria-pressed', String(at)); });
     renderPedidos();
-  }));
+  }
 
   async function carregarPedidos() {
-    try { pedidosCache = await api.pedidos(); renderPedidos(); }
+    try { pedidosCache = await api.pedidos(); renderPedidos(); verificarNovos(); }
     catch (e) { $('#lista-pedidos').innerHTML = `<p class="vazio">${esc(erroLegivel(e))}</p>`; }
+  }
+
+  // ---------- ATENDIMENTO: aviso de pedido novo ----------
+  const vistos = new Set();     // pedidos novos que já tocaram o alarme
+  let primeiraCarga = true;
+  let pararTempoReal = null, timerAtualizar = null, timerSom = null, timerTitulo = null, wakeLock = null;
+  let somLigado = true;
+  try { somLigado = localStorage.getItem('bb_som') !== '0'; } catch { /* ok */ }
+  let audio = null;
+
+  function destravarSom() {
+    try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); if (audio.state === 'suspended') audio.resume(); } catch { /* sem áudio */ }
+    $('#ativar-som').hidden = true;
+  }
+  function tocarCampainha() {
+    if (!somLigado || !audio || audio.state !== 'running') return;
+    const t = audio.currentTime;
+    [[880, 0], [1320, 0.18], [880, 0.5], [1320, 0.68]].forEach(([f, d]) => {
+      const o = audio.createOscillator(), g = audio.createGain();
+      o.type = 'triangle'; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t + d); g.gain.exponentialRampToValueAtTime(0.5, t + d + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.3);
+      o.connect(g).connect(audio.destination); o.start(t + d); o.stop(t + d + 0.32);
+    });
+  }
+  function pedirPermissaoNotificacao() {
+    try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); } catch { /* ok */ }
+  }
+
+  function verificarNovos() {
+    const novos = pedidosCache.filter((p) => FILAS.novos.includes(p.status) && !vistos.has(p.id));
+    novos.forEach((p) => vistos.add(p.id));
+    contarFilas();
+    if (primeiraCarga) { primeiraCarga = false; if (novos.length) mostrarAlerta(novos, false); return; }
+    if (novos.length) mostrarAlerta(novos, true);
+  }
+
+  function mostrarAlerta(novos, comSom) {
+    const ultimo = novos[0];
+    const pagamento = ultimo.status === 'pago' ? 'PAGO' : 'pagar na entrega';
+    $('#alerta-texto').textContent = novos.length > 1
+      ? `${novos.length} pedidos novos chegaram!`
+      : `Pedido #${ultimo.numero} · ${brl(ultimo.total)} · ${pagamento}`;
+    $('#alerta-pedido').hidden = false;
+    if (!comSom) return;
+    if (navigator.vibrate) navigator.vibrate([300, 150, 300, 150, 300]);
+    try {
+      if ('Notification' in window && Notification.permission === 'granted' && document.visibilityState !== 'visible') {
+        new Notification(`Novo pedido #${ultimo.numero} — BrabusBurg`, { body: `${ultimo.cliente_nome} · ${brl(ultimo.total)} · ${pagamento}`, icon: 'img/icone.png', tag: 'pedido-' + ultimo.id, requireInteraction: true });
+      }
+    } catch { /* ok */ }
+    clearInterval(timerSom); tocarCampainha();
+    let vezes = 0; timerSom = setInterval(() => { if (++vezes > 40) return clearInterval(timerSom); tocarCampainha(); }, 3000);   // toca até ela ver (máx. 2 min)
+    clearInterval(timerTitulo); let pisca = false;
+    timerTitulo = setInterval(() => { document.title = (pisca = !pisca) ? '🔔 NOVO PEDIDO!' : 'Painel da loja — BrabusBurg'; }, 1000);
+  }
+  function fecharAlerta() {
+    $('#alerta-pedido').hidden = true;
+    clearInterval(timerSom); clearInterval(timerTitulo); document.title = 'Painel da loja — BrabusBurg';
+  }
+  $('#alerta-ver').addEventListener('click', () => { destravarSom(); fecharAlerta(); abrirAba('pedidos'); escolherFila('novos'); window.scrollTo(0, 0); });
+
+  function contarFilas() {
+    Object.entries(FILAS).forEach(([fila, sts]) => {
+      const n = pedidosCache.filter((p) => sts.includes(p.status)).length;
+      const el = document.querySelector(`[data-conta="${fila}"]`);
+      if (el) { el.textContent = fila === 'historico' ? '' : n; el.hidden = fila === 'historico' || !n; }
+    });
+  }
+
+  function marcarConexao(aoVivo) {
+    $('#ao-vivo').classList.toggle('on', aoVivo);
+    $('#ao-vivo-texto').textContent = aoVivo ? 'Recebendo pedidos ao vivo' : 'Atualizando a cada 15 segundos';
+  }
+  function atualizarBotaoSom() {
+    $('#btn-som').setAttribute('aria-pressed', String(somLigado));
+    $('#btn-som-texto').textContent = somLigado ? 'Som ligado' : 'Som desligado';
+  }
+  $('#btn-som').addEventListener('click', () => {
+    somLigado = !somLigado; try { localStorage.setItem('bb_som', somLigado ? '1' : '0'); } catch { /* ok */ }
+    atualizarBotaoSom(); destravarSom(); if (somLigado) tocarCampainha();
+  });
+  $('#ativar-som').addEventListener('click', () => { destravarSom(); pedirPermissaoNotificacao(); tocarCampainha(); });
+
+  async function manterTelaLigada() {
+    try { if ('wakeLock' in navigator && document.visibilityState === 'visible') wakeLock = await navigator.wakeLock.request('screen'); } catch { /* ok */ }
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && timerAtualizar) { manterTelaLigada(); carregarPedidos(); } });
+
+  function iniciarAtendimento() {
+    pararAtendimento();
+    primeiraCarga = true; vistos.clear();
+    atualizarBotaoSom();
+    $('#ativar-som').hidden = !!(audio && audio.state === 'running');
+    let espera;
+    pararTempoReal = api.aoMudarPedidos(() => { clearTimeout(espera); espera = setTimeout(carregarPedidos, 400); }, marcarConexao);
+    timerAtualizar = setInterval(carregarPedidos, 15000);   // reserva, caso o tempo real caia
+    manterTelaLigada();
+    carregarPedidos();
+  }
+  function pararAtendimento() {
+    if (pararTempoReal) { try { pararTempoReal(); } catch { /* ok */ } pararTempoReal = null; }
+    clearInterval(timerAtualizar); timerAtualizar = null; fecharAlerta();
+    try { wakeLock?.release(); } catch { /* ok */ } wakeLock = null;
   }
 
   function textoPagamento(p) {
@@ -247,9 +376,11 @@
   }
 
   function renderPedidos() {
-    const lista = pedidosCache.filter((p) => (filtro === 'abertos' ? ABERTOS.includes(p.status) : !ABERTOS.includes(p.status)));
+    const lista = pedidosCache.filter((p) => FILAS[filtro].includes(p.status));
+    if (filtro !== 'historico') lista.reverse();   // quem pediu antes aparece primeiro
+    contarFilas();
     if (!lista.length) {
-      $('#lista-pedidos').innerHTML = `<p class="vazio">${filtro === 'abertos' ? 'Nenhum pedido em andamento agora.' : 'Nenhum pedido finalizado ainda.'}</p>`;
+      $('#lista-pedidos').innerHTML = `<p class="vazio">${{ novos: 'Nenhum pedido novo. Quando chegar, você ouve o aviso.', preparo: 'Nenhum pedido em preparo.', entrega: 'Nenhum pedido a caminho.', historico: 'Nenhum pedido finalizado ainda.' }[filtro]}</p>`;
       return;
     }
     $('#lista-pedidos').innerHTML = lista.map((p) => {
@@ -268,7 +399,7 @@
         <p class="ped-cliente">${esc(p.cliente_nome)} · <a href="${mensagemCliente(p)}" target="_blank" rel="noopener">${esc(tel(p.cliente_telefone))}</a></p>
         <ul class="ped-itens">${(p.itens || []).map((i) => `<li>${esc(i.qtd)}× ${esc(i.nome)}${i.obs ? ` <em>(${esc(i.obs)})</em>` : ''}</li>`).join('')}</ul>
         <p class="ped-total"><strong>${brl(p.total)}</strong> · ${esc(textoPagamento(p))}</p>
-        ${p.status === 'aguardando_pagamento' ? '<p class="ped-alerta">Ainda não pago. Não prepare.</p>' : ''}
+        ${p.status === 'pago' ? '<p class="ped-pago">Pagamento confirmado pelo Mercado Pago</p>' : ''}
         <button type="button" class="link" data-detalhe="${esc(p.id)}" aria-expanded="${aberto}">${aberto ? 'Esconder endereço' : 'Ver endereço'}</button>
         ${aberto ? `<div class="ped-detalhe">
           <p>${esc(end)}${e.cep ? ` · CEP ${esc(e.cep)}` : ''}</p>
@@ -299,7 +430,13 @@
     }
     confirmando.delete(id);
     b.disabled = true;
-    try { await api.statusPedido(id, novo); avisar(`Pedido: ${STATUS[novo].nome}`); await carregarPedidos(); }
+    try {
+      await api.statusPedido(id, novo); avisar(`Pedido: ${STATUS[novo].nome}`);
+      fecharAlerta();
+      await carregarPedidos();
+      const fila = Object.keys(FILAS).find((f) => FILAS[f].includes(novo));
+      if (fila && fila !== 'historico' && fila !== filtro && !pedidosCache.some((p) => FILAS[filtro].includes(p.status))) escolherFila(fila);
+    }
     catch (e) { avisar(erroLegivel(e), true); b.disabled = false; }
   });
 

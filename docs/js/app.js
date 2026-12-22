@@ -132,21 +132,68 @@
     </div>`;
   }
 
+  // Categoria ativa no menu: calculada pela rolagem, sem nunca mexer na rolagem da página.
+  let travaRolagem = false;
+  let ouvindoRolagem = false;
+  const semMovimento = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const alturaMenu = () => document.querySelector('.categorias')?.offsetHeight || 0;
+
+  function marcarAtiva(cat) {
+    const trilho = $('#categorias');
+    trilho.querySelectorAll('a').forEach((a) => {
+      const ativo = a.dataset.cat === cat;
+      if (a.classList.contains('ativa') === ativo) return;
+      a.classList.toggle('ativa', ativo);
+      if (ativo) {
+        a.setAttribute('aria-current', 'true');
+        // só desliza o menu para o lado (no celular), nunca a página
+        if (trilho.scrollWidth > trilho.clientWidth) {
+          trilho.scrollTo({ left: a.offsetLeft - (trilho.clientWidth - a.offsetWidth) / 2, behavior: semMovimento() ? 'auto' : 'smooth' });
+        }
+      } else a.removeAttribute('aria-current');
+    });
+  }
+
+  function categoriaNaTela() {
+    const secoes = [...document.querySelectorAll('.secao')];
+    if (!secoes.length) return null;
+    // no fim da página, a última categoria fica ativa mesmo se for curta
+    if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4) return secoes.at(-1).dataset.cat;
+    const linha = alturaMenu() + 24;
+    let atual = secoes[0];
+    for (const s of secoes) { if (s.getBoundingClientRect().top <= linha) atual = s; else break; }
+    return atual.dataset.cat;
+  }
+
   function observarSecoes() {
-    if (!('IntersectionObserver' in window)) return;
-    const links = [...document.querySelectorAll('#categorias a')];
-    const obs = new IntersectionObserver((ents) => {
-      ents.forEach((e) => {
-        if (!e.isIntersecting) return;
-        links.forEach((a) => {
-          const ativo = a.dataset.cat === e.target.dataset.cat;
-          a.classList.toggle('ativa', ativo);
-          if (ativo) { a.setAttribute('aria-current', 'true'); a.scrollIntoView({ block: 'nearest', inline: 'center' }); }
-          else a.removeAttribute('aria-current');
-        });
-      });
-    }, { rootMargin: '-45% 0px -50% 0px' });
-    document.querySelectorAll('.secao').forEach((s) => obs.observe(s));
+    marcarAtiva(categoriaNaTela());
+    if (ouvindoRolagem) return;
+    ouvindoRolagem = true;
+    let agendado = false;
+    window.addEventListener('scroll', () => {
+      if (travaRolagem || agendado) return;
+      agendado = true;
+      requestAnimationFrame(() => { agendado = false; if (!travaRolagem) marcarAtiva(categoriaNaTela()); });
+    }, { passive: true });
+
+    // clique numa categoria: vai direto até ela
+    $('#categorias').addEventListener('click', (e) => {
+      const a = e.target.closest('a[data-cat]');
+      if (!a) return;
+      e.preventDefault();
+      const alvo = document.getElementById(`cat-${a.dataset.cat}`);
+      if (!alvo) return;
+      marcarAtiva(a.dataset.cat);
+      travaRolagem = true;
+      const destino = alvo.getBoundingClientRect().top + window.scrollY - alturaMenu() - 8;
+      window.scrollTo({ top: Math.max(0, destino), behavior: semMovimento() ? 'auto' : 'smooth' });
+      let soltar;
+      const liberar = () => { clearTimeout(soltar); window.removeEventListener('scrollend', liberar); travaRolagem = false; };
+      window.addEventListener('scrollend', liberar, { once: true });
+      soltar = setTimeout(liberar, 1200);   // navegadores sem "scrollend"
+      alvo.setAttribute('tabindex', '-1');
+      alvo.focus({ preventScroll: true });
+    });
   }
 
   // ---------- carrinho ----------

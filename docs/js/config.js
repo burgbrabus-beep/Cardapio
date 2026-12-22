@@ -6,11 +6,11 @@
  */
 window.BRABUS_CONFIG = {
   // Supabase > Project Settings > API
-  SUPABASE_URL: "https://brabusburg.github.io",          // ex.: "https://abcdefgh.supabase.co"
+  SUPABASE_URL: "https://ubyrgnmthzhabnunsave.supabase.co",          // ex.: "https://abcdefgh.supabase.co"
   SUPABASE_ANON_KEY: "sb_publishable_Jr6SwsTP08IGPB2pTWjPeQ_ZF_IEjOr",     // chave PUBLISHABLE (começa com sb_publishable_) — pode ficar no site
 
   // Endereço do Worker da Cloudflare (sem barra no final)
-  API_URL: "sb_secret_xoEFjlzWm8XaggkN3xSI4Q_rsmn_2AL",               // ex.: "https://brabusburg-api.seu-usuario.workers.dev"
+  API_URL: "https://brabusburg-pedidos.burgbrabus.workers.dev",               // ex.: "https://brabusburg-api.seu-usuario.workers.dev"
 
   // Valores só para o MODO DEMONSTRAÇÃO. Com o Supabase ligado, valem os do painel (aba Loja).
   WHATSAPP: "5500000000000",

@@ -29,7 +29,7 @@
     pagamento_recusado:   { titulo: 'Pagamento não aprovado',        texto: 'O Mercado Pago não aprovou o pagamento. Faça o pedido de novo e tente outra forma de pagamento.', tom: 'erro' },
     em_preparo:           { titulo: 'Seu pedido está em preparo',    texto: 'Já já ele sai para entrega.', tom: 'ok' },
     saiu_para_entrega:    { titulo: 'Saiu para entrega!',            texto: 'Fique de olho na campainha.', tom: 'ok' },
-    entregue:             { titulo: 'Pedido entregue',               texto: 'Bom apetite! Obrigado por pedir na BrabusBurg.', tom: 'ok' },
+    entregue:             { titulo: 'Pedido finalizado',               texto: 'Bom apetite! Obrigado por pedir na BrabusBurg.', tom: 'ok' },
     cancelado:            { titulo: 'Pedido cancelado',              texto: 'Fale com a gente no WhatsApp se tiver alguma dúvida.', tom: 'erro' }
   };
 

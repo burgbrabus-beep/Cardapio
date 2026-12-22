@@ -23,9 +23,9 @@
     aguardando_pagamento: { nome: 'Aguardando pagamento', tom: 'espera' },
     pago:                 { nome: 'Novo · PAGO',              tom: 'novo',  proximo: ['em_preparo', 'Colocar em preparo'] },
     recebido:             { nome: 'Novo · pagar na entrega', tom: 'novo', proximo: ['em_preparo', 'Colocar em preparo'] },
-    em_preparo:           { nome: 'Em preparo',           tom: 'andamento', proximo: ['saiu_para_entrega', 'Finalizado, enviar para entrega'] },
-    saiu_para_entrega:    { nome: 'Finalizado, indo para entrega', tom: 'andamento', proximo: ['entregue', 'Marcar como entregue'] },
-    entregue:             { nome: 'Entregue',             tom: 'fim' },
+    em_preparo:           { nome: 'Em preparo',           tom: 'andamento', proximo: ['saiu_para_entrega', 'Pronto, enviar para entrega'] },
+    saiu_para_entrega:    { nome: 'Indo para entrega',    tom: 'andamento', proximo: ['entregue', 'Finalizar pedido'] },
+    entregue:             { nome: 'Finalizado',           tom: 'fim' },
     cancelado:            { nome: 'Cancelado',            tom: 'erro' },
     pagamento_recusado:   { nome: 'Pagamento recusado',   tom: 'erro' }
   };

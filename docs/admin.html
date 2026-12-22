@@ -23,7 +23,13 @@
   <button id="btn-sair" class="adm-sair" type="button" hidden>Sair</button>
 </header>
 
-<p id="aviso-demo" class="adm-demo" hidden>Modo demonstração: as mudanças não são salvas de verdade.</p>
+<p id="aviso-demo" class="adm-demo" hidden>Modo demonstração: as mudanças não são salvas de verdade. Um pedido de exemplo chega 12 segundos depois de entrar.</p>
+
+<!-- AVISO DE PEDIDO NOVO -->
+<div id="alerta-pedido" class="adm-alerta" role="alert" hidden>
+  <div class="adm-alerta-texto"><strong>NOVO PEDIDO!</strong><span id="alerta-texto"></span></div>
+  <button type="button" id="alerta-ver" class="adm-alerta-btn">Ver pedido</button>
+</div>
 
 <!-- LOGIN -->
 <main id="tela-login" class="adm-centro" hidden>
@@ -49,6 +55,14 @@
 
 <!-- PAINEL -->
 <main id="painel-adm" hidden>
+  <div class="adm-status">
+    <span id="ao-vivo" class="ao-vivo"><span class="ponto" aria-hidden="true"></span><span id="ao-vivo-texto">Conectando…</span></span>
+    <button type="button" id="btn-som" class="adm-som" aria-pressed="true">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+      <span id="btn-som-texto">Som ligado</span>
+    </button>
+  </div>
+  <button type="button" id="ativar-som" class="adm-ativar-som" hidden>Toque aqui para ativar o som e as notificações de pedidos</button>
   <nav class="adm-abas" role="tablist" aria-label="Seções do painel">
     <button role="tab" type="button" id="aba-pedidos" aria-controls="sec-pedidos" aria-selected="true">Pedidos</button>
     <button role="tab" type="button" id="aba-cardapio" aria-controls="sec-cardapio" aria-selected="false">Cardápio</button>
@@ -56,9 +70,11 @@
   </nav>
 
   <section id="sec-pedidos" class="adm-secao" role="tabpanel" aria-labelledby="aba-pedidos">
-    <div class="adm-filtro" role="group" aria-label="Filtrar pedidos">
-      <button type="button" data-filtro="abertos" class="ativo">Em andamento</button>
-      <button type="button" data-filtro="finalizados">Finalizados</button>
+    <div class="adm-filas" role="group" aria-label="Filas de pedidos">
+      <button type="button" data-filtro="novos" class="ativo" aria-pressed="true">Novos <span class="conta" data-conta="novos" hidden></span></button>
+      <button type="button" data-filtro="preparo" aria-pressed="false">Em preparo <span class="conta" data-conta="preparo" hidden></span></button>
+      <button type="button" data-filtro="entrega" aria-pressed="false">Indo para entrega <span class="conta" data-conta="entrega" hidden></span></button>
+      <button type="button" data-filtro="historico" aria-pressed="false">Histórico <span class="conta" data-conta="historico" hidden></span></button>
     </div>
     <div id="lista-pedidos" aria-live="polite"></div>
   </section>

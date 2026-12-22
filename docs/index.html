@@ -78,6 +78,34 @@
   </section>
 </div>
 
+<!-- Adicionais -->
+<div id="modal-ad" class="painel" hidden>
+  <div class="painel-fundo" data-fechar-ad></div>
+  <section class="painel-caixa" role="dialog" aria-modal="true" aria-labelledby="ad-titulo">
+    <header class="painel-topo">
+      <span style="width:44px"></span>
+      <h2 id="ad-titulo" tabindex="-1">Produto</h2>
+      <button class="icone-btn" type="button" data-fechar-ad aria-label="Fechar">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>
+      </button>
+    </header>
+    <div class="painel-corpo">
+      <p class="ad-base" id="ad-base"></p>
+      <fieldset class="grupo">
+        <legend>Quer adicionais?</legend>
+        <p class="dica" style="margin:0 0 4px">Opcional. Marque quantos quiser.</p>
+        <div id="ad-lista" class="ad-lista"></div>
+      </fieldset>
+      <label class="campo" style="margin-top:14px"><span>Observação (opcional)</span>
+        <input id="ad-obs" maxlength="140" placeholder="Ex.: sem cebola, ponto da carne bem passado">
+      </label>
+    </div>
+    <footer class="painel-rodape">
+      <button class="btn-principal" type="button" id="ad-confirmar">Adicionar</button>
+    </footer>
+  </section>
+</div>
+
 <script src="js/config.js"></script>
 <script src="js/cardapio-demo.js"></script>
 <script src="js/mensagem.js"></script>

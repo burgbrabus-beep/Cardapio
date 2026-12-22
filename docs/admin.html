@@ -83,6 +83,7 @@
     <div class="adm-botoes">
       <button class="btn-principal" type="button" id="btn-novo">+ Novo produto</button>
       <button class="btn-secundario" type="button" id="btn-categorias">Categorias</button>
+      <button class="btn-secundario" type="button" id="btn-adicionais">Adicionais</button>
     </div>
     <div id="lista-produtos"></div>
   </section>
@@ -147,6 +148,11 @@
         <span class="chave-trilho" aria-hidden="true"></span>
         <span class="chave-texto"><strong>Disponível</strong><small>Desligue quando acabar: some do cardápio.</small></span>
       </label>
+      <label class="chave" id="linha-aceita-ad">
+        <input type="checkbox" id="prod-aceita-ad">
+        <span class="chave-trilho" aria-hidden="true"></span>
+        <span class="chave-texto"><strong>Aceita adicionais</strong><small>O cliente pode escolher extras, como bacon ou cheddar.</small></span>
+      </label>
       <button type="button" class="btn-perigo" id="btn-excluir">Excluir produto</button>
     </form>
     <footer class="painel-rodape">
@@ -185,6 +191,36 @@
       </form>
       <p class="dica">Use as setas para mudar a ordem no cardápio. Categoria escondida não aparece para o cliente.</p>
       <ul id="lista-categorias" class="adm-cats"></ul>
+    </div>
+  </section>
+</div>
+
+<!-- ADICIONAIS -->
+<div id="modal-adicionais" class="painel" hidden>
+  <div class="painel-fundo" data-fechar-adic></div>
+  <section class="painel-caixa" role="dialog" aria-modal="true" aria-labelledby="adic-titulo">
+    <header class="painel-topo">
+      <span style="width:44px"></span>
+      <h2 id="adic-titulo" tabindex="-1">Adicionais</h2>
+      <button class="icone-btn" type="button" data-fechar-adic aria-label="Fechar">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>
+      </button>
+    </header>
+    <div class="painel-corpo">
+      <form id="form-adicional" class="adm-cartao form" novalidate>
+        <h3 id="adic-form-titulo">Novo adicional</h3>
+        <div class="grade-2">
+          <label class="campo"><span>Nome</span><input id="adic-nome" maxlength="40" placeholder="Ex.: Bacon" required></label>
+          <label class="campo"><span>Preço (R$)</span><input id="adic-preco" inputmode="decimal" placeholder="0,00" required></label>
+        </div>
+        <p class="erro" id="adic-erro" role="alert"></p>
+        <div class="adm-botoes">
+          <button class="btn-principal" type="submit" id="adic-salvar">Adicionar</button>
+          <button class="btn-secundario" type="button" id="adic-cancelar" hidden>Cancelar edição</button>
+        </div>
+      </form>
+      <p class="dica">Os adicionais valem para todos os produtos com a chave <strong>Aceita adicionais</strong> ligada. Bebidas nunca mostram adicionais. Desligue um adicional quando ele acabar.</p>
+      <ul id="lista-adicionais" class="adm-cats"></ul>
     </div>
   </section>
 </div>

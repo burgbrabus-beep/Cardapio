@@ -40,3 +40,13 @@ window.CATEGORIAS_DEMO = [
   { slug: "batatas", nome: "Batatas Brabas", subtitulo: "Batatas fritas",          ordem: 4, ativo: true, eh_combo: false },
   { slug: "bebidas", nome: "Geladas",        subtitulo: "Bebidas",                 ordem: 5, ativo: true, eh_combo: false }
 ];
+
+// Adicionais de DEMONSTRAÇÃO (os reais a dona cadastra no painel → Cardápio → Adicionais)
+window.CARDAPIO_DEMO.forEach((p) => { p.aceita_adicionais = p.categoria !== 'bebidas'; });
+window.ADICIONAIS_DEMO = [
+  { id: 1, nome: 'Bacon', preco: 4.00 },
+  { id: 2, nome: 'Cheddar', preco: 3.00 },
+  { id: 3, nome: 'Ovo', preco: 2.00 },
+  { id: 4, nome: 'Blend extra 180 g', preco: 9.00 },
+  { id: 5, nome: 'Cream cheese', preco: 3.50 }
+];

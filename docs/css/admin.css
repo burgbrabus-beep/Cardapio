@@ -145,3 +145,7 @@
 .adm-filas .conta { min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; background: var(--laranja); color: var(--preto); font-size: 13px; font-weight: 900; display: inline-grid; place-items: center; }
 .ped-pago { color: var(--verde) !important; font-weight: 800; font-size: 14px; }
 @media (max-width: 420px) { .adm-filas button { font-size: 12.5px; } }
+
+.adic-preco { color: var(--laranja); }
+.ped-ad { color: var(--laranja); font-weight: 800; font-size: 14px; }
+.adm-botoes { flex-wrap: wrap; }

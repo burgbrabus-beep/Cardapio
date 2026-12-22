@@ -39,7 +39,10 @@
 
   // ---------- estado ----------
   let produtos = [];
-  let carrinho = store.get('bb_carrinho', {});           // { id: { qtd, obs } }
+  // Sacola: uma linha por produto + adicionais escolhidos. { chave: { id, qtd, obs, ad: [ids] } }
+  let carrinho = store.get('bb_carrinho', {});
+  Object.entries(carrinho).forEach(([k, v]) => { if (!v || typeof v !== 'object') delete carrinho[k]; else { v.id = v.id ?? k; v.ad = Array.isArray(v.ad) ? v.ad : []; } });
+  let ADICIONAIS = [];   // { id, nome, preco } ativos
   let cliente = Object.assign({ nome: '', telefone: '', cep: '', rua: '', numero: '', bairro: '', complemento: '', referencia: '' }, store.get('bb_cliente', {}));
   let pagamento = { metodo: '', entrega_tipo: '', precisa_troco: null, troco_para: '' };
   let observacoes = '';
@@ -54,17 +57,20 @@
   }
 
   async function carregarTudo() {
-    let prods, cats, cfg = null;
+    let prods, cats, cfg = null, ads = [];
     if (DEMO) {
       prods = (window.CARDAPIO_DEMO || []).slice();
       cats = (window.CATEGORIAS_DEMO || []).slice();
+      ads = (window.ADICIONAIS_DEMO || []).slice();
     } else {
-      [prods, cats, cfg] = await Promise.all([
-        lerSupabase('produtos?select=id,categoria,nome,descricao,preco,imagem_url,itens_combo&ativo=eq.true&order=ordem.asc,id.asc'),
+      [prods, cats, cfg, ads] = await Promise.all([
+        lerSupabase('produtos?select=*&ativo=eq.true&order=ordem.asc,id.asc'),
         lerSupabase('categorias?select=slug,nome,subtitulo,ordem,eh_combo&ativo=eq.true&order=ordem.asc,nome.asc'),
-        lerSupabase('configuracoes?select=*&id=eq.1').then((r) => r[0]).catch(() => null)
+        lerSupabase('configuracoes?select=*&id=eq.1').then((r) => r[0]).catch(() => null),
+        lerSupabase('adicionais?select=id,nome,preco&ativo=eq.true&order=ordem.asc,nome.asc').catch(() => [])
       ]);
     }
+    ADICIONAIS = (ads || []).map((a) => ({ ...a, preco: Number(a.preco) }));
     // configurações que a dona muda no painel valem mais que o config.js
     if (cfg) Object.assign(CFG, {
       LOJA_ABERTA: cfg.loja_aberta, TAXA_ENTREGA: Number(cfg.taxa_entrega), PEDIDO_MINIMO: Number(cfg.pedido_minimo),
@@ -118,10 +124,65 @@
       </article>`;
   }
 
+  // ---------- adicionais ----------
+  const ehBebida = (slug) => slug === 'bebidas' || /bebida/i.test(CATEGORIAS.find((c) => c.id === slug)?.nome || '');
+  const usaAdicionais = (p) => !!p && !!p.aceita_adicionais && ADICIONAIS.length > 0 && !ehBebida(p.categoria);
+  const chaveDe = (id, ad) => (ad.length ? `${id}+${[...ad].sort((a, b) => a - b).join('.')}` : String(id));
+  const qtdDoProduto = (id) => Object.values(carrinho).filter((v) => String(v.id) === String(id)).reduce((s, v) => s + v.qtd, 0);
+
   function acaoProduto(p) {
-    const q = carrinho[p.id]?.qtd || 0;
+    const q = qtdDoProduto(p.id);
+    if (usaAdicionais(p)) {
+      return `<button class="btn-add" type="button" data-acao="escolher" data-id="${p.id}" aria-label="Adicionar ${esc(p.nome)}${q ? ` (${q} na sacola)` : ''}">${ICON_MAIS}${q ? `<span class="btn-add-qtd" aria-hidden="true">${q}</span>` : ''}</button>`;
+    }
     if (!q) return `<button class="btn-add" type="button" data-acao="mais" data-id="${p.id}" aria-label="Adicionar ${esc(p.nome)}">${ICON_MAIS}</button>`;
-    return stepper(p.id, q, p.nome);
+    return stepper(String(p.id), q, p.nome);
+  }
+
+  let escolhendo = null;   // produto aberto na janela de adicionais
+  function abrirAdicionais(p) {
+    escolhendo = p;
+    $('#ad-titulo').textContent = p.nome;
+    $('#ad-base').textContent = `${brl(p.preco)}${p.descricao ? ` · ${p.descricao}` : ''}`;
+    $('#ad-lista').innerHTML = ADICIONAIS.map((a) => `
+      <label class="opcao">
+        <input type="checkbox" value="${a.id}">
+        <span class="opcao-texto"><strong>${esc(a.nome)}</strong></span>
+        <span class="ad-preco">+ ${brl(a.preco)}</span>
+      </label>`).join('');
+    $('#ad-obs').value = '';
+    atualizarTotalAdicionais();
+    $('#modal-ad').hidden = false; document.body.classList.add('travado');
+    setTimeout(() => $('#ad-titulo').focus(), 50);
+  }
+  function fecharAdicionais() {
+    $('#modal-ad').hidden = true;
+    if ($('#painel').hidden) document.body.classList.remove('travado');
+    const volta = escolhendo && document.querySelector(`[data-acao-de="${escolhendo.id}"] button`);
+    escolhendo = null; volta?.focus();
+  }
+  function adicionaisMarcados() { return [...document.querySelectorAll('#ad-lista input:checked')].map((i) => Number(i.value)); }
+  function atualizarTotalAdicionais() {
+    if (!escolhendo) return;
+    const extra = adicionaisMarcados().reduce((s, id) => s + (ADICIONAIS.find((a) => a.id === id)?.preco || 0), 0);
+    document.querySelectorAll('#ad-lista .opcao').forEach((l) => l.classList.toggle('marcada', l.querySelector('input').checked));
+    $('#ad-confirmar').textContent = `Adicionar · ${brl(escolhendo.preco + extra)}`;
+  }
+  function confirmarAdicionais() {
+    const p = escolhendo; if (!p) return;
+    const ad = adicionaisMarcados();
+    const chave = chaveDe(p.id, ad);
+    const obs = $('#ad-obs').value.trim().slice(0, 140);
+    if (carrinho[chave]) { carrinho[chave].qtd = Math.min(20, carrinho[chave].qtd + 1); if (obs) carrinho[chave].obs = obs; }
+    else carrinho[chave] = { id: p.id, qtd: 1, obs, ad };
+    store.set('bb_carrinho', carrinho);
+    atualizarCard(p.id); renderBarra();
+    fecharAdicionais();
+  }
+  function atualizarCard(id) {
+    const p = produtos.find((x) => String(x.id) === String(id));
+    const alvo = document.querySelector(`[data-acao-de="${id}"]`);
+    if (p && alvo) alvo.innerHTML = acaoProduto(p);
   }
 
   function stepper(id, q, nome) {
@@ -198,9 +259,12 @@
 
   // ---------- carrinho ----------
   function itensCarrinho() {
-    return Object.entries(carrinho).map(([id, v]) => {
-      const p = produtos.find((x) => String(x.id) === String(id));
-      return p && v.qtd > 0 ? { ...p, qtd: v.qtd, obs: v.obs || '' } : null;
+    return Object.entries(carrinho).map(([chave, v]) => {
+      const p = produtos.find((x) => String(x.id) === String(v.id));
+      if (!p || !(v.qtd > 0)) return null;
+      const adicionais = usaAdicionais(p) ? (v.ad || []).map((id) => ADICIONAIS.find((a) => a.id === id)).filter(Boolean) : [];
+      const preco = p.preco + adicionais.reduce((s, a) => s + a.preco, 0);   // preço de uma unidade
+      return { ...p, chave, qtd: v.qtd, obs: v.obs || '', adicionais, preco, textoAd: adicionais.map((a) => a.nome).join(', ') };
     }).filter(Boolean);
   }
   function totais() {
@@ -208,15 +272,13 @@
     const taxa = sub > 0 ? Number(CFG.TAXA_ENTREGA || 0) : 0;
     return { sub, taxa, total: sub + taxa, qtd: itensCarrinho().reduce((s, i) => s + i.qtd, 0) };
   }
-  function alterar(id, delta) {
-    const atual = carrinho[id]?.qtd || 0;
-    const q = Math.max(0, Math.min(20, atual + delta));
-    if (q === 0) delete carrinho[id];
-    else carrinho[id] = { qtd: q, obs: carrinho[id]?.obs || '' };
+  function alterar(chave, delta) {
+    const linha = carrinho[chave] || { id: chave, qtd: 0, obs: '', ad: [] };
+    const q = Math.max(0, Math.min(20, linha.qtd + delta));
+    if (q === 0) delete carrinho[chave];
+    else carrinho[chave] = { ...linha, qtd: q };
     store.set('bb_carrinho', carrinho);
-    const p = produtos.find((x) => String(x.id) === String(id));
-    const alvo = document.querySelector(`[data-acao-de="${id}"]`);
-    if (p && alvo) alvo.innerHTML = acaoProduto(p);
+    atualizarCard(linha.id);
     renderBarra();
     if (!$('#painel').hidden && etapa === 'sacola') renderEtapa();
   }
@@ -284,12 +346,12 @@
     return `<ul class="sacola">${itens.map((i) => `
       <li class="sacola-item">
         <div class="sacola-linha">
-          <div><strong>${esc(i.nome)}</strong>${i.inclui ? `<span>${esc(i.inclui)}</span>` : ''}<span>${brl(i.preco)} cada</span></div>
-          ${stepper(i.id, i.qtd, i.nome)}
+          <div><strong>${esc(i.nome)}</strong>${i.inclui ? `<span>${esc(i.inclui)}</span>` : ''}${i.textoAd ? `<span class="sacola-ad">+ ${esc(i.textoAd)}</span>` : ''}<span>${brl(i.preco)} cada</span></div>
+          ${stepper(i.chave, i.qtd, i.nome)}
         </div>
         <label class="campo-mini">
           <span class="sr">Observação para ${esc(i.nome)}</span>
-          <input type="text" maxlength="140" data-obs="${i.id}" value="${esc(i.obs)}" placeholder="Observação (ex.: sem cebola)">
+          <input type="text" maxlength="140" data-obs="${esc(i.chave)}" value="${esc(i.obs)}" placeholder="Observação (ex.: sem cebola)">
         </label>
       </li>`).join('')}</ul>
       <label class="campo">
@@ -382,7 +444,7 @@
   function htmlRevisao() {
     return `<div class="revisao">
       <section><h3>Itens</h3><ul class="lista-resumo">${itensCarrinho().map((i) =>
-        `<li><span>${i.qtd}× ${esc(i.nome)}${i.inclui ? `<small>${esc(i.inclui)}</small>` : ''}${i.obs ? `<small>${esc(i.obs)}</small>` : ''}</span><span>${brl(i.preco * i.qtd)}</span></li>`).join('')}</ul>
+        `<li><span>${i.qtd}× ${esc(i.nome)}${i.inclui ? `<small>${esc(i.inclui)}</small>` : ''}${i.textoAd ? `<small>+ ${esc(i.textoAd)}</small>` : ''}${i.obs ? `<small>${esc(i.obs)}</small>` : ''}</span><span>${brl(i.preco * i.qtd)}</span></li>`).join('')}</ul>
         ${observacoes ? `<p class="obs">Obs.: ${esc(observacoes)}</p>` : ''}
         <button type="button" class="link" data-ir="sacola">Alterar itens</button></section>
       <section><h3>Entrega para</h3><p><strong>${esc(cliente.nome)}</strong> · ${esc(mascaraTelefone(cliente.telefone))}</p>
@@ -458,7 +520,7 @@
     return {
       cliente: { nome: cliente.nome, telefone: cliente.telefone },
       endereco: { cep: cliente.cep, rua: cliente.rua, numero: cliente.numero, bairro: cliente.bairro, complemento: cliente.complemento, referencia: cliente.referencia },
-      itens: itensCarrinho().map((i) => ({ id: i.id, qtd: i.qtd, obs: i.obs })),
+      itens: itensCarrinho().map((i) => ({ id: i.id, qtd: i.qtd, obs: i.obs, adicionais: i.adicionais.map((a) => a.id) })),
       pagamento: {
         metodo: pagamento.metodo,
         entrega_tipo: pagamento.metodo === 'entrega' ? pagamento.entrega_tipo : null,
@@ -512,7 +574,7 @@
       forma_pagamento: pagamento.metodo, pagamento_detalhe: pagamento.metodo === 'entrega' ? d : null,
       cliente_nome: cliente.nome, cliente_telefone: cliente.telefone,
       endereco: { cep: cliente.cep, rua: cliente.rua, numero: cliente.numero, bairro: cliente.bairro, complemento: cliente.complemento, referencia: cliente.referencia },
-      itens: itensCarrinho().map((i) => ({ nome: i.nome, qtd: i.qtd, preco: i.preco, obs: i.obs, inclui: i.inclui })),
+      itens: itensCarrinho().map((i) => ({ nome: i.nome, qtd: i.qtd, preco: i.preco, obs: i.obs, inclui: i.inclui, adicionais: i.adicionais })),
       subtotal: t.sub, taxa_entrega: t.taxa, total: t.total, observacoes
     });
   }
@@ -541,7 +603,11 @@
     if (acao === 'mais') alterar(el.dataset.id, +1);
     if (acao === 'menos') alterar(el.dataset.id, -1);
     if (acao === 'fechar') fecharPainel();
+    if (acao === 'escolher') abrirAdicionais(produtos.find((p) => String(p.id) === el.dataset.id));
   });
+  $('#ad-lista').addEventListener('change', atualizarTotalAdicionais);
+  $('#ad-confirmar').addEventListener('click', confirmarAdicionais);
+  document.querySelectorAll('[data-fechar-ad]').forEach((b) => b.addEventListener('click', fecharAdicionais));
 
   document.addEventListener('input', (e) => {
     const el = e.target;
@@ -579,7 +645,10 @@
   $('#abrir-sacola').addEventListener('click', abrirPainel);
   $('#painel-avancar').addEventListener('click', avancar);
   $('#painel-voltar').addEventListener('click', voltar);
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#painel').hidden) fecharPainel(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (!$('#modal-ad').hidden) fecharAdicionais(); else if (!$('#painel').hidden) fecharPainel();
+  });
 
   // ---------- início ----------
   function renderTopo() {
@@ -604,7 +673,7 @@
       return;
     }
     // remove da sacola itens que saíram do cardápio
-    Object.keys(carrinho).forEach((id) => { if (!produtos.some((p) => String(p.id) === id)) delete carrinho[id]; });
+    Object.entries(carrinho).forEach(([k, v]) => { if (!produtos.some((p) => String(p.id) === String(v.id))) delete carrinho[k]; });
     store.set('bb_carrinho', carrinho);
     renderCardapio();
     renderBarra();

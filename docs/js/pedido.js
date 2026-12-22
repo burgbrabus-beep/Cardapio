@@ -60,7 +60,7 @@
       <h1>${esc(e.titulo)}</h1>
       <p>${esc(e.texto)}</p>
       ${botao}
-      <ul class="lista-resumo">${(p.itens || []).map((i) => `<li><span>${esc(i.qtd)}× ${esc(i.nome)}</span><span>${brl(i.preco * i.qtd)}</span></li>`).join('')}
+      <ul class="lista-resumo">${(p.itens || []).map((i) => `<li><span>${esc(i.qtd)}× ${esc(i.nome)}${i.adicionais?.length ? `<small>+ ${esc(i.adicionais.map((a) => a.nome).join(', '))}</small>` : ''}</span><span>${brl(i.preco * i.qtd)}</span></li>`).join('')}
         <li class="total"><span>Total</span><span>${brl(p.total)}</span></li></ul>`;
 
     if (LIBERADOS.includes(p.status)) { try { localStorage.removeItem('bb_carrinho'); } catch { /* ok */ } }

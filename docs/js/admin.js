@@ -86,10 +86,15 @@
         : ok(await sb.from('categorias').update({ nome: c.nome, subtitulo: c.subtitulo, eh_combo: c.eh_combo, ativo: c.ativo, ordem: c.ordem }).eq('slug', c.slug))),
       excluirCategoria: async (slug) => ok(await sb.from('categorias').delete().eq('slug', slug)),
       salvarProduto: async (p) => {
-        const campos = { categoria: p.categoria, nome: p.nome, descricao: p.descricao, preco: p.preco, ativo: p.ativo, imagem_url: p.imagem_url, itens_combo: p.itens_combo };
+        const campos = { categoria: p.categoria, nome: p.nome, descricao: p.descricao, preco: p.preco, ativo: p.ativo, imagem_url: p.imagem_url, itens_combo: p.itens_combo, aceita_adicionais: p.aceita_adicionais };
         return p.id ? ok(await sb.from('produtos').update(campos).eq('id', p.id)) : ok(await sb.from('produtos').insert(campos));
       },
       disponivel: async (id, ativo) => ok(await sb.from('produtos').update({ ativo }).eq('id', id)),
+      adicionais: async () => ok(await sb.from('adicionais').select('*').order('ordem').order('nome')),
+      salvarAdicional: async (a) => (a.id
+        ? ok(await sb.from('adicionais').update({ nome: a.nome, preco: a.preco, ativo: a.ativo }).eq('id', a.id))
+        : ok(await sb.from('adicionais').insert({ nome: a.nome, preco: a.preco, ativo: true, ordem: a.ordem || 0 }))),
+      excluirAdicional: async (id) => ok(await sb.from('adicionais').delete().eq('id', id)),
       excluirProduto: async (id) => ok(await sb.from('produtos').delete().eq('id', id)),
       enviarFoto: async (arquivo) => {
         const blob = await reduzirFoto(arquivo);
@@ -115,6 +120,7 @@
     let logado = false;
     let prods = (window.CARDAPIO_DEMO || []).map((p, i) => ({ itens_combo: null, ...p, ativo: true, ordem: i, imagem_url: null }));
     let cats = (window.CATEGORIAS_DEMO || []).map((c) => ({ ...c }));
+    let adds = (window.ADICIONAIS_DEMO || []).map((a, i) => ({ ...a, ativo: true, ordem: i }));
     let cfg = { loja_aberta: true, taxa_entrega: CFG.TAXA_ENTREGA ?? 5, pedido_minimo: 0, texto_horario: '', whatsapp: '' };
     const agora = Date.now();
     let peds = [
@@ -142,6 +148,9 @@
       produtos: async () => prods.map((p) => ({ ...p })),
       salvarProduto: async (p) => { await espera(); if (p.id) prods = prods.map((x) => (x.id === p.id ? { ...x, ...p } : x)); else prods.push({ ...p, id: Date.now(), ordem: prods.length }); },
       disponivel: async (id, ativo) => { prods = prods.map((x) => (x.id === id ? { ...x, ativo } : x)); },
+      adicionais: async () => adds.map((a) => ({ ...a })),
+      salvarAdicional: async (a) => { await espera(); adds = a.id ? adds.map((x) => (x.id === a.id ? { ...x, ...a } : x)) : [...adds, { ...a, id: Date.now(), ativo: true }]; },
+      excluirAdicional: async (id) => { adds = adds.filter((a) => a.id !== id); },
       excluirProduto: async (id) => { prods = prods.filter((x) => x.id !== id); },
       enviarFoto: async (arquivo) => { const b = await reduzirFoto(arquivo); return URL.createObjectURL(b); },
       pedidos: async () => peds.filter((p) => [...ABERTOS, ...FILAS.historico].includes(p.status)).map((p) => ({ ...p })),
@@ -397,7 +406,7 @@
           <span class="ped-status">${esc(st.nome)}</span>
         </header>
         <p class="ped-cliente">${esc(p.cliente_nome)} · <a href="${mensagemCliente(p)}" target="_blank" rel="noopener">${esc(tel(p.cliente_telefone))}</a></p>
-        <ul class="ped-itens">${(p.itens || []).map((i) => `<li>${esc(i.qtd)}× ${esc(i.nome)}${i.obs ? ` <em>(${esc(i.obs)})</em>` : ''}</li>`).join('')}</ul>
+        <ul class="ped-itens">${(p.itens || []).map((i) => `<li>${esc(i.qtd)}× ${esc(i.nome)}${i.adicionais?.length ? ` <strong class="ped-ad">+ ${esc(i.adicionais.map((a) => a.nome).join(', '))}</strong>` : ''}${i.obs ? ` <em>(${esc(i.obs)})</em>` : ''}</li>`).join('')}</ul>
         <p class="ped-total"><strong>${brl(p.total)}</strong> · ${esc(textoPagamento(p))}</p>
         ${p.status === 'pago' ? '<p class="ped-pago">Pagamento confirmado pelo Mercado Pago</p>' : ''}
         <button type="button" class="link" data-detalhe="${esc(p.id)}" aria-expanded="${aberto}">${aberto ? 'Esconder endereço' : 'Ver endereço'}</button>
@@ -483,6 +492,10 @@
   function descreverCombo(lista) {
     return (lista || []).map((i) => `${i.qtd}x ${produtosCache.find((p) => String(p.id) === String(i.id))?.nome || 'item removido'}`).join(' + ');
   }
+  const ehBebidaAdm = (slug) => slug === 'bebidas' || /bebida/i.test(categorias.find((c) => c.slug === slug)?.nome || '');
+  function mostrarChaveAdicionais() { $('#linha-aceita-ad').hidden = ehBebidaAdm($('#prod-cat').value); }
+  $('#prod-cat').addEventListener('change', mostrarChaveAdicionais);
+
   function renderCombo() {
     if (/combo/.test($('#prod-erro').textContent)) $('#prod-erro').textContent = '';
     const visivel = ehCombo($('#prod-cat').value);
@@ -538,6 +551,8 @@
     $('#btn-excluir').textContent = 'Excluir produto';
     $('#prod-foto').value = '';
     previaFoto(editando.imagem_url);
+    $('#prod-aceita-ad').checked = p ? !!editando.aceita_adicionais : !ehBebidaAdm(editando.categoria);
+    mostrarChaveAdicionais();
     renderCombo();
     $('#modal-produto').hidden = false;
     document.body.classList.add('travado');
@@ -574,7 +589,8 @@
         id: editando.id, nome, preco: Math.round(preco * 100) / 100,
         descricao: $('#prod-desc').value.trim() || null, categoria: $('#prod-cat').value,
         ativo: $('#prod-ativo').checked, imagem_url,
-        itens_combo: eCombo ? combo.map((i) => ({ id: Number(i.id) || i.id, qtd: i.qtd })) : null
+        itens_combo: eCombo ? combo.map((i) => ({ id: Number(i.id) || i.id, qtd: i.qtd })) : null,
+        aceita_adicionais: ehBebidaAdm($('#prod-cat').value) ? false : $('#prod-aceita-ad').checked
       });
       fecharProduto(); avisar('Produto salvo!'); await carregarProdutos();
     } catch (e) { erro.textContent = erroLegivel(e); }
@@ -664,6 +680,70 @@
         await api.excluirCategoria(c.slug); avisar('Categoria excluída');
       } else return;
       categorias = await api.categorias(); renderCategorias();
+    } catch (e) { avisar(erroLegivel(e), true); }
+  });
+
+  // ---------- ADICIONAIS ----------
+  let adicionaisCache = [], adEditando = null, adExcluirArmado = null;
+  async function abrirAdicionaisAdm() {
+    limparFormAdicional();
+    try { adicionaisCache = await api.adicionais(); } catch (e) { avisar(erroLegivel(e), true); return; }
+    renderAdicionaisAdm();
+    $('#modal-adicionais').hidden = false; document.body.classList.add('travado');
+    setTimeout(() => $('#adic-titulo').focus(), 50);
+  }
+  function fecharAdicionaisAdm() { $('#modal-adicionais').hidden = true; document.body.classList.remove('travado'); }
+  function limparFormAdicional() {
+    adEditando = null; $('#adic-nome').value = ''; $('#adic-preco').value = ''; $('#adic-erro').textContent = '';
+    $('#adic-form-titulo').textContent = 'Novo adicional'; $('#adic-salvar').textContent = 'Adicionar'; $('#adic-cancelar').hidden = true;
+  }
+  function renderAdicionaisAdm() {
+    $('#lista-adicionais').innerHTML = adicionaisCache.map((a, i) => `
+      <li class="adm-catrow${a.ativo ? '' : ' escondida'}">
+        <div class="adm-catrow-info"><strong>${esc(a.nome)} · <span class="adic-preco">+ ${brl(a.preco)}</span></strong><span>${a.ativo ? 'Disponível' : 'Desligado (não aparece para o cliente)'}</span></div>
+        <div class="adm-catrow-acoes">
+          <button type="button" class="link" data-adic-editar="${i}">Editar</button>
+          <button type="button" class="link" data-adic-ver="${i}">${a.ativo ? 'Desligar' : 'Ligar'}</button>
+          <button type="button" class="link perigo" data-adic-excluir="${i}">Excluir</button>
+        </div>
+      </li>`).join('') || '<li class="vazio-mini">Nenhum adicional ainda. Cadastre o primeiro acima.</li>';
+  }
+  $('#btn-adicionais').addEventListener('click', abrirAdicionaisAdm);
+  document.querySelectorAll('[data-fechar-adic]').forEach((b) => b.addEventListener('click', fecharAdicionaisAdm));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#modal-adicionais').hidden) fecharAdicionaisAdm(); });
+  $('#adic-cancelar').addEventListener('click', limparFormAdicional);
+  $('#form-adicional').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const nome = $('#adic-nome').value.trim(), preco = numero($('#adic-preco').value);
+    if (nome.length < 2) { $('#adic-erro').textContent = 'Dê um nome. Ex.: Bacon'; $('#adic-nome').focus(); return; }
+    if (!(preco >= 0)) { $('#adic-erro').textContent = 'Informe o preço. Ex.: 4,00'; $('#adic-preco').focus(); return; }
+    try {
+      await api.salvarAdicional(adEditando
+        ? { ...adEditando, nome, preco: Math.round(preco * 100) / 100 }
+        : { nome, preco: Math.round(preco * 100) / 100, ordem: adicionaisCache.length + 1 });
+      avisar(adEditando ? 'Adicional atualizado!' : 'Adicional criado!');
+      adicionaisCache = await api.adicionais(); limparFormAdicional(); renderAdicionaisAdm(); $('#adic-nome').focus();
+    } catch (e) { $('#adic-erro').textContent = erroLegivel(e); }
+  });
+  $('#lista-adicionais').addEventListener('click', async (ev) => {
+    const b = ev.target.closest('button'); if (!b) return;
+    const d = b.dataset;
+    try {
+      if (d.adicEditar) {
+        adEditando = adicionaisCache[+d.adicEditar];
+        $('#adic-nome').value = adEditando.nome; $('#adic-preco').value = decimal(adEditando.preco);
+        $('#adic-form-titulo').textContent = `Editar "${adEditando.nome}"`; $('#adic-salvar').textContent = 'Salvar alterações'; $('#adic-cancelar').hidden = false;
+        $('#adic-nome').focus(); return;
+      }
+      if (d.adicVer) {
+        const a = adicionaisCache[+d.adicVer]; await api.salvarAdicional({ ...a, ativo: !a.ativo });
+        avisar(a.ativo ? 'Adicional desligado' : 'Adicional ligado');
+      } else if (d.adicExcluir) {
+        const a = adicionaisCache[+d.adicExcluir];
+        if (adExcluirArmado !== a.id) { adExcluirArmado = a.id; b.textContent = 'Toque de novo'; setTimeout(() => { adExcluirArmado = null; if (b.isConnected) b.textContent = 'Excluir'; }, 4000); return; }
+        await api.excluirAdicional(a.id); avisar('Adicional excluído');
+      } else return;
+      adicionaisCache = await api.adicionais(); renderAdicionaisAdm();
     } catch (e) { avisar(erroLegivel(e), true); }
   });
 

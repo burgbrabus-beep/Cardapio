@@ -128,6 +128,14 @@
   const ehBebida = (slug) => slug === 'bebidas' || /bebida/i.test(CATEGORIAS.find((c) => c.id === slug)?.nome || '');
   const usaAdicionais = (p) => !!p && !!p.aceita_adicionais && ADICIONAIS.length > 0 && !ehBebida(p.categoria);
   const chaveDe = (id, ad) => (ad.length ? `${id}+${[...ad].sort((a, b) => a - b).join('.')}` : String(id));
+  const gratisDe = (p) => Math.max(0, parseInt(p?.adicionais_gratis, 10) || 0);
+  // os N adicionais mais caros escolhidos saem de graça (inclusos no preço do produto)
+  function marcarGratis(lista, n) {
+    const ordem = lista.map((a, i) => i).sort((x, y) => lista[y].preco - lista[x].preco || x - y);
+    const livres = new Set(ordem.slice(0, n));
+    return lista.map((a, i) => ({ ...a, gratis: livres.has(i) }));
+  }
+  const nomeAd = (a) => a.nome + (a.gratis ? ' (grátis)' : '');
   const qtdDoProduto = (id) => Object.values(carrinho).filter((v) => String(v.id) === String(id)).reduce((s, v) => s + v.qtd, 0);
 
   function acaoProduto(p) {
@@ -148,8 +156,12 @@
       <label class="opcao">
         <input type="checkbox" value="${a.id}">
         <span class="opcao-texto"><strong>${esc(a.nome)}</strong></span>
-        <span class="ad-preco">+ ${brl(a.preco)}</span>
+        <span class="ad-preco" data-preco="${a.preco}">+ ${brl(a.preco)}</span>
       </label>`).join('');
+    const n = gratisDe(p);
+    $('#ad-dica').innerHTML = n
+      ? `<strong class="ad-gratis-aviso">${n === 1 ? '1 adicional grátis' : `${n} adicionais grátis`}</strong> — já inclusos no preço. A partir do ${n + 1}º, cada um é cobrado.`
+      : 'Opcional. Marque quantos quiser.';
     $('#ad-obs').value = '';
     atualizarTotalAdicionais();
     $('#modal-ad').hidden = false; document.body.classList.add('travado');
@@ -164,8 +176,19 @@
   function adicionaisMarcados() { return [...document.querySelectorAll('#ad-lista input:checked')].map((i) => Number(i.value)); }
   function atualizarTotalAdicionais() {
     if (!escolhendo) return;
-    const extra = adicionaisMarcados().reduce((s, id) => s + (ADICIONAIS.find((a) => a.id === id)?.preco || 0), 0);
-    document.querySelectorAll('#ad-lista .opcao').forEach((l) => l.classList.toggle('marcada', l.querySelector('input').checked));
+    const n = gratisDe(escolhendo);
+    const marcados = marcarGratis(adicionaisMarcados().map((id) => ADICIONAIS.find((a) => a.id === id)).filter(Boolean), n);
+    const extra = marcados.reduce((s, a) => s + (a.gratis ? 0 : a.preco), 0);
+    const usadosGratis = marcados.filter((a) => a.gratis).length;
+    document.querySelectorAll('#ad-lista .opcao').forEach((l) => {
+      const inp = l.querySelector('input'); const preco = l.querySelector('.ad-preco');
+      l.classList.toggle('marcada', inp.checked);
+      const m = marcados.find((a) => a.id === Number(inp.value));
+      // marcado e grátis → "Grátis"; ainda sobra grátis para os não marcados → "Grátis"; senão o preço
+      const gratis = m ? m.gratis : usadosGratis < n;
+      preco.textContent = gratis ? 'Grátis' : `+ ${brl(Number(preco.dataset.preco))}`;
+      preco.classList.toggle('ad-preco-gratis', gratis);
+    });
     $('#ad-confirmar').textContent = `Adicionar · ${brl(escolhendo.preco + extra)}`;
   }
   function confirmarAdicionais() {
@@ -262,9 +285,9 @@
     return Object.entries(carrinho).map(([chave, v]) => {
       const p = produtos.find((x) => String(x.id) === String(v.id));
       if (!p || !(v.qtd > 0)) return null;
-      const adicionais = usaAdicionais(p) ? (v.ad || []).map((id) => ADICIONAIS.find((a) => a.id === id)).filter(Boolean) : [];
-      const preco = p.preco + adicionais.reduce((s, a) => s + a.preco, 0);   // preço de uma unidade
-      return { ...p, chave, qtd: v.qtd, obs: v.obs || '', adicionais, preco, textoAd: adicionais.map((a) => a.nome).join(', ') };
+      const adicionais = usaAdicionais(p) ? marcarGratis((v.ad || []).map((id) => ADICIONAIS.find((a) => a.id === id)).filter(Boolean), gratisDe(p)) : [];
+      const preco = p.preco + adicionais.reduce((s, a) => s + (a.gratis ? 0 : a.preco), 0);   // preço de uma unidade
+      return { ...p, chave, qtd: v.qtd, obs: v.obs || '', adicionais, preco, textoAd: adicionais.map(nomeAd).join(', ') };
     }).filter(Boolean);
   }
   function totais() {

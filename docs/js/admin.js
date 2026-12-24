@@ -87,6 +87,7 @@
       excluirCategoria: async (slug) => ok(await sb.from('categorias').delete().eq('slug', slug)),
       salvarProduto: async (p) => {
         const campos = { categoria: p.categoria, nome: p.nome, descricao: p.descricao, preco: p.preco, ativo: p.ativo, imagem_url: p.imagem_url, itens_combo: p.itens_combo, aceita_adicionais: p.aceita_adicionais };
+        if ('adicionais_gratis' in p) campos.adicionais_gratis = p.adicionais_gratis;
         return p.id ? ok(await sb.from('produtos').update(campos).eq('id', p.id)) : ok(await sb.from('produtos').insert(campos));
       },
       disponivel: async (id, ativo) => ok(await sb.from('produtos').update({ ativo }).eq('id', id)),
@@ -234,7 +235,7 @@
     });
     if (nome === 'pedidos') carregarPedidos();
     if (nome === 'cardapio') carregarProdutos();
-    if (nome === 'loja') carregarLoja();
+    if (nome === 'loja') { carregarLoja(); marcarSomEscolhido(); }
   }
   ['pedidos', 'cardapio', 'loja'].forEach((n) => $(`#aba-${n}`).addEventListener('click', () => abrirAba(n)));
   $('.adm-abas').addEventListener('keydown', (e) => {
@@ -274,16 +275,48 @@
     try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); if (audio.state === 'suspended') audio.resume(); } catch { /* sem áudio */ }
     $('#ativar-som').hidden = true;
   }
-  function tocarCampainha() {
-    if (!somLigado || !audio || audio.state !== 'running') return;
-    const t = audio.currentTime;
-    [[880, 0], [1320, 0.18], [880, 0.5], [1320, 0.68]].forEach(([f, d]) => {
-      const o = audio.createOscillator(), g = audio.createGain();
-      o.type = 'triangle'; o.frequency.value = f;
-      g.gain.setValueAtTime(0.0001, t + d); g.gain.exponentialRampToValueAtTime(0.5, t + d + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.3);
-      o.connect(g).connect(audio.destination); o.start(t + d); o.stop(t + d + 0.32);
-    });
+  // ---------- sons do aviso (escolha salva neste aparelho) ----------
+  const ler = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
+  const gravar = (k, v) => { try { localStorage.setItem(k, v); return true; } catch { return false; } };
+  let somEscolhido = ler('bb_som_tipo', 'campainha');
+  let bufferMeuSom = null;
+
+  function nota(t, freq, dur, { tipo = 'sine', volume = 0.5, ataque = 0.01 } = {}) {
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.type = tipo; o.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(volume, t + ataque); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(audio.destination); o.start(t); o.stop(t + dur + 0.02);
   }
+  const SONS = {
+    // ding-dong duplo, alegre
+    campainha: (t) => { [[880, 0], [1320, 0.18], [880, 0.5], [1320, 0.68]].forEach(([f, d]) => nota(t + d, f, 0.3, { tipo: 'triangle' })); return 1.0; },
+    // sino de balcão: duas batidas com eco longo
+    sino: (t) => { [0, 0.9].forEach((d) => { nota(t + d, 1046.5, 1.6, { volume: 0.45 }); nota(t + d, 2093, 1.1, { volume: 0.18 }); nota(t + d, 3136, 0.7, { volume: 0.08 }); }); return 2.5; },
+    // alarme forte, para cozinha barulhenta
+    alarme: (t) => { for (let i = 0; i < 8; i++) nota(t + i * 0.16, i % 2 ? 740 : 988, 0.13, { tipo: 'square', volume: 0.22, ataque: 0.005 }); return 1.3; }
+  };
+
+  async function prepararMeuSom() {
+    if (bufferMeuSom || !audio) return bufferMeuSom;
+    const dados = ler('bb_som_arquivo', '');
+    if (!dados) return null;
+    try { bufferMeuSom = await audio.decodeAudioData(await (await fetch(dados)).arrayBuffer()); } catch { bufferMeuSom = null; }
+    return bufferMeuSom;
+  }
+  // toca o som escolhido e devolve quantos segundos ele dura (0 se não tocou)
+  function tocarAlarme(tipo = somEscolhido) {
+    if (!audio || audio.state !== 'running') return 0;
+    const t = audio.currentTime + 0.02;
+    if (tipo === 'meu') {
+      if (!bufferMeuSom) { prepararMeuSom().then((b) => { if (b) tocarAlarme('meu'); }); return 1; }
+      const fonte = audio.createBufferSource(); const g = audio.createGain(); g.gain.value = 1;
+      fonte.buffer = bufferMeuSom; fonte.connect(g).connect(audio.destination); fonte.start(t, 0, Math.min(bufferMeuSom.duration, 15));
+      return Math.min(bufferMeuSom.duration, 15);
+    }
+    return (SONS[tipo] || SONS.campainha)(t);
+  }
+  function tocarCampainha() { if (somLigado) tocarAlarme(); }
+
   function pedirPermissaoNotificacao() {
     try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); } catch { /* ok */ }
   }
@@ -310,8 +343,15 @@
         new Notification(`Novo pedido #${ultimo.numero} — BrabusBurg`, { body: `${ultimo.cliente_nome} · ${brl(ultimo.total)} · ${pagamento}`, icon: 'img/icone.png', tag: 'pedido-' + ultimo.id, requireInteraction: true });
       }
     } catch { /* ok */ }
-    clearInterval(timerSom); tocarCampainha();
-    let vezes = 0; timerSom = setInterval(() => { if (++vezes > 40) return clearInterval(timerSom); tocarCampainha(); }, 3000);   // toca até ela ver (máx. 2 min)
+    // repete o som (com uma pausa entre uma vez e outra) até ela tocar em "Ver pedido" — no máximo 2 minutos
+    clearInterval(timerSom);
+    const inicio = Date.now(); let proximo = 0;
+    timerSom = setInterval(() => {
+      if (Date.now() - inicio > 120000) return clearInterval(timerSom);
+      if (Date.now() < proximo) return;
+      const dura = somLigado ? tocarAlarme() : 0;
+      proximo = Date.now() + (Math.max(dura, 0.5) + 1.5) * 1000;
+    }, 300);
     clearInterval(timerTitulo); let pisca = false;
     timerTitulo = setInterval(() => { document.title = (pisca = !pisca) ? '🔔 NOVO PEDIDO!' : 'Painel da loja — BrabusBurg'; }, 1000);
   }
@@ -342,6 +382,41 @@
     atualizarBotaoSom(); destravarSom(); if (somLigado) tocarCampainha();
   });
   $('#ativar-som').addEventListener('click', () => { destravarSom(); pedirPermissaoNotificacao(); tocarCampainha(); });
+
+  // ---------- escolher o som (aba Loja) ----------
+  function marcarSomEscolhido() {
+    document.querySelectorAll('input[name="som"]').forEach((r) => { r.checked = r.value === somEscolhido; r.closest('.opcao').classList.toggle('marcada', r.checked); });
+    const nome = ler('bb_som_arquivo_nome', '');
+    $('#som-arquivo-nome').textContent = nome ? `Arquivo: ${nome}` : 'Nenhum arquivo escolhido ainda.';
+  }
+  function escolherSom(tipo) {
+    somEscolhido = tipo; gravar('bb_som_tipo', tipo); marcarSomEscolhido();
+    destravarSom(); tocarAlarme(tipo);
+    avisar('Som do aviso escolhido!');
+  }
+  document.querySelectorAll('input[name="som"]').forEach((r) => r.addEventListener('change', () => {
+    if (r.value === 'meu' && !ler('bb_som_arquivo', '')) { marcarSomEscolhido(); $('#som-arquivo').click(); return; }
+    escolherSom(r.value);
+  }));
+  document.querySelectorAll('[data-ouvir]').forEach((b) => b.addEventListener('click', async () => {
+    destravarSom();
+    if (b.dataset.ouvir === 'meu') { if (!(await prepararMeuSom())) { $('#som-erro').textContent = 'Escolha um arquivo de áudio primeiro.'; return; } }
+    tocarAlarme(b.dataset.ouvir);
+  }));
+  $('#som-arquivo').addEventListener('change', async (ev) => {
+    const f = ev.target.files?.[0]; ev.target.value = '';
+    const erro = $('#som-erro'); erro.textContent = '';
+    if (!f) return;
+    if (!/^audio\//.test(f.type) && !/\.(mp3|m4a|aac|wav|ogg|oga|opus)$/i.test(f.name)) { erro.textContent = 'Escolha um arquivo de áudio (MP3, M4A, WAV ou OGG).'; return; }
+    if (f.size > 1.5 * 1024 * 1024) { erro.textContent = 'Arquivo grande demais. Use um som curto, de até 1,5 MB (uns 15 segundos).'; return; }
+    const dados = await new Promise((ok, falha) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = falha; r.readAsDataURL(f); });
+    destravarSom();
+    try { bufferMeuSom = await audio.decodeAudioData(await (await fetch(dados)).arrayBuffer()); }
+    catch { erro.textContent = 'Não consegui tocar esse arquivo. Tente um MP3.'; return; }
+    if (!gravar('bb_som_arquivo', dados)) { bufferMeuSom = null; erro.textContent = 'Não deu para guardar o arquivo neste aparelho. Tente um som menor.'; return; }
+    gravar('bb_som_arquivo_nome', f.name);
+    escolherSom('meu');
+  });
 
   async function manterTelaLigada() {
     try { if ('wakeLock' in navigator && document.visibilityState === 'visible') wakeLock = await navigator.wakeLock.request('screen'); } catch { /* ok */ }
@@ -493,8 +568,13 @@
     return (lista || []).map((i) => `${i.qtd}x ${produtosCache.find((p) => String(p.id) === String(i.id))?.nome || 'item removido'}`).join(' + ');
   }
   const ehBebidaAdm = (slug) => slug === 'bebidas' || /bebida/i.test(categorias.find((c) => c.slug === slug)?.nome || '');
-  function mostrarChaveAdicionais() { $('#linha-aceita-ad').hidden = ehBebidaAdm($('#prod-cat').value); }
+  function mostrarChaveAdicionais() {
+    const bebida = ehBebidaAdm($('#prod-cat').value);
+    $('#linha-aceita-ad').hidden = bebida;
+    $('#linha-ad-gratis').hidden = bebida || !$('#prod-aceita-ad').checked;
+  }
   $('#prod-cat').addEventListener('change', mostrarChaveAdicionais);
+  $('#prod-aceita-ad').addEventListener('change', mostrarChaveAdicionais);
 
   function renderCombo() {
     if (/combo/.test($('#prod-erro').textContent)) $('#prod-erro').textContent = '';
@@ -552,6 +632,7 @@
     $('#prod-foto').value = '';
     previaFoto(editando.imagem_url);
     $('#prod-aceita-ad').checked = p ? !!editando.aceita_adicionais : !ehBebidaAdm(editando.categoria);
+    $('#prod-ad-gratis').value = p && Number(editando.adicionais_gratis) > 0 ? String(editando.adicionais_gratis) : '';
     mostrarChaveAdicionais();
     renderCombo();
     $('#modal-produto').hidden = false;
@@ -581,6 +662,7 @@
     if (!(preco >= 0) || !isFinite(preco)) { erro.textContent = 'Informe o preço. Ex.: 29,90'; $('#prod-preco').focus(); return; }
     const eCombo = ehCombo($('#prod-cat').value);
     if (eCombo && combo.reduce((s, i) => s + i.qtd, 0) < 2) { erro.textContent = 'Um combo precisa ter pelo menos 2 itens.'; $('#combo-add').focus(); return; }
+    const gratis = Math.min(10, Math.max(0, parseInt($('#prod-ad-gratis').value, 10) || 0));
     const b = $('#btn-salvar-prod'); b.disabled = true; b.textContent = fotoNova ? 'Enviando foto…' : 'Salvando…';
     try {
       let imagem_url = editando.imagem_url || null;
@@ -590,7 +672,9 @@
         descricao: $('#prod-desc').value.trim() || null, categoria: $('#prod-cat').value,
         ativo: $('#prod-ativo').checked, imagem_url,
         itens_combo: eCombo ? combo.map((i) => ({ id: Number(i.id) || i.id, qtd: i.qtd })) : null,
-        aceita_adicionais: ehBebidaAdm($('#prod-cat').value) ? false : $('#prod-aceita-ad').checked
+        aceita_adicionais: ehBebidaAdm($('#prod-cat').value) ? false : $('#prod-aceita-ad').checked,
+        // só envia o campo quando o banco já tem a coluna (ou quando a dona preencheu), para não quebrar quem não rodou o SQL
+        ...((gratis > 0 || produtosCache.some((x) => 'adicionais_gratis' in x)) ? { adicionais_gratis: ehBebidaAdm($('#prod-cat').value) || !$('#prod-aceita-ad').checked ? 0 : gratis } : {})
       });
       fecharProduto(); avisar('Produto salvo!'); await carregarProdutos();
     } catch (e) { erro.textContent = erroLegivel(e); }

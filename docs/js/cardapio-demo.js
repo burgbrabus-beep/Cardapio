@@ -42,7 +42,7 @@ window.CATEGORIAS_DEMO = [
 ];
 
 // Adicionais de DEMONSTRAÇÃO (os reais a dona cadastra no painel → Cardápio → Adicionais)
-window.CARDAPIO_DEMO.forEach((p) => { p.aceita_adicionais = p.categoria !== 'bebidas'; });
+window.CARDAPIO_DEMO.forEach((p) => { p.aceita_adicionais = p.categoria !== 'bebidas'; p.adicionais_gratis = p.id === 10 ? 3 : 0; });
 window.ADICIONAIS_DEMO = [
   { id: 1, nome: 'Bacon', preco: 4.00 },
   { id: 2, nome: 'Cheddar', preco: 3.00 },

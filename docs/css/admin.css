@@ -149,3 +149,11 @@
 .adic-preco { color: var(--laranja); }
 .ped-ad { color: var(--laranja); font-weight: 800; font-size: 14px; }
 .adm-botoes { flex-wrap: wrap; }
+
+/* som do aviso */
+.sons { display: grid; gap: 8px; }
+.som-linha { display: flex; align-items: center; gap: 8px; }
+.som-linha .opcao { flex: 1; min-width: 0; }
+.opcao input[type="radio"] { accent-color: var(--laranja); }
+.btn-ouvir { flex: none; min-height: 56px; min-width: 76px; padding: 0 12px; border-radius: 14px; border: 2px solid var(--borda); background: transparent; color: #fff; font-weight: 800; cursor: pointer; }
+.btn-ouvir:hover { border-color: var(--laranja); }

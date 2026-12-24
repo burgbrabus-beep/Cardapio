@@ -19,8 +19,8 @@
 
 /* abas */
 #painel-adm { max-width: 760px; margin: 0 auto; padding: 0 16px; }
-.adm-abas { position: sticky; top: 0; z-index: 10; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 12px 0; background: var(--preto); }
-.adm-abas button { min-height: 48px; border-radius: 12px; border: 2px solid var(--borda); background: transparent; color: #fff; font-weight: 900; font-size: 16px; cursor: pointer; }
+.adm-abas { position: sticky; top: 0; z-index: 10; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 12px 0; background: var(--preto); }
+.adm-abas button { min-height: 48px; padding: 0 4px; border-radius: 12px; border: 2px solid var(--borda); background: transparent; color: #fff; font-weight: 900; font-size: 15px; cursor: pointer; }
 .adm-abas button[aria-selected="true"] { background: var(--laranja); border-color: var(--laranja); color: var(--preto); }
 .adm-secao { display: grid; gap: 14px; padding-top: 4px; }
 .adm-secao[hidden] { display: none; }
@@ -157,3 +157,43 @@
 .opcao input[type="radio"] { accent-color: var(--laranja); }
 .btn-ouvir { flex: none; min-height: 56px; min-width: 76px; padding: 0 12px; border-radius: 14px; border: 2px solid var(--borda); background: transparent; color: #fff; font-weight: 800; cursor: pointer; }
 .btn-ouvir:hover { border-color: var(--laranja); }
+
+/* ---------- Caixa ---------- */
+.cx-tipos { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.cx-nav { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.cx-nav h2 { margin: 0; font: 400 26px/1.1 var(--titulo); letter-spacing: .02em; text-transform: uppercase; text-align: center; }
+.cx-nav .icone-btn { font-size: 30px; line-height: 1; color: #fff; }
+.cx-nav .icone-btn:disabled { opacity: .25; cursor: default; }
+#cx-conteudo { display: grid; gap: 12px; }
+.cx-total { display: grid; gap: 2px; padding: 18px; border-radius: 18px; background: linear-gradient(135deg, #2a1604, #160d05); border: 2px solid var(--laranja); }
+.cx-total span, .cx-card span { color: var(--suave); font-size: 14px; font-weight: 700; }
+.cx-total strong { font: 400 44px/1.05 var(--titulo); color: var(--laranja); letter-spacing: .01em; }
+.cx-total small, .cx-card small { color: var(--suave); font-size: 13px; }
+.cx-grade { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.cx-card { display: grid; gap: 2px; padding: 14px; border-radius: 16px; background: var(--card); border: 1px solid var(--borda); }
+.cx-card strong { font: 400 26px/1.1 var(--titulo); color: #fff; }
+.cx-detalhe { list-style: none; margin: 0; padding: 6px 14px; border-radius: 16px; background: var(--card); border: 1px solid var(--borda); }
+.cx-detalhe li { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; font-size: 15px; border-bottom: 1px solid var(--borda); }
+.cx-detalhe li:last-child { border-bottom: 0; }
+.cx-detalhe li span { color: var(--suave); }
+.cx-detalhe .cx-sep span { font-style: italic; }
+.cx-grafico { display: flex; align-items: stretch; gap: 3px; height: 150px; padding: 12px 10px 0; border-radius: 16px; background: var(--card); border: 1px solid var(--borda); overflow-x: auto; }
+.cx-barra { flex: 1 0 14px; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; min-width: 14px; }
+.cx-barra-v { width: 100%; max-width: 34px; min-height: 2px; background: var(--laranja); border-radius: 5px 5px 2px 2px; }
+.cx-barra span { font-size: 10px; color: var(--suave); padding-bottom: 6px; white-space: nowrap; }
+.vazio-cx { margin: 0; padding: 18px; text-align: center; color: var(--suave); background: var(--card); border-radius: 16px; }
+.cx-lista summary { cursor: pointer; padding: 14px; border-radius: 14px; background: var(--card); border: 1px solid var(--borda); font-weight: 800; }
+.cx-lista ul, .cx-cancelados ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.cx-ped { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; background: var(--card); border: 1px solid var(--borda); flex-wrap: wrap; }
+.cx-ped-num { font-weight: 900; color: var(--laranja); min-width: 46px; }
+.cx-ped-info { display: grid; flex: 1; min-width: 0; }
+.cx-ped-info strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cx-ped-info small { color: var(--suave); }
+.cx-ped-valor { font-weight: 900; }
+.cx-ped-cancelado .cx-ped-valor { color: var(--suave); text-decoration: line-through; }
+.cx-excluir { width: auto; min-height: 40px; padding: 0 14px; margin: 0; }
+.cx-cancelados { display: grid; gap: 6px; margin-top: 6px; }
+.cx-cancelados-topo { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.cx-cancelados-topo h3 { margin: 0; font: 400 22px/1 var(--titulo); text-transform: uppercase; letter-spacing: .02em; }
+.cx-cancelados-topo .btn-perigo { width: auto; margin: 0; min-height: 40px; padding: 0 14px; }
+.cx-cancelados .dica { margin: 0; }

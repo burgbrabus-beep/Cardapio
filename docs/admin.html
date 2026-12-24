@@ -66,6 +66,7 @@
   <nav class="adm-abas" role="tablist" aria-label="Seções do painel">
     <button role="tab" type="button" id="aba-pedidos" aria-controls="sec-pedidos" aria-selected="true">Pedidos</button>
     <button role="tab" type="button" id="aba-cardapio" aria-controls="sec-cardapio" aria-selected="false">Cardápio</button>
+    <button role="tab" type="button" id="aba-caixa" aria-controls="sec-caixa" aria-selected="false">Caixa</button>
     <button role="tab" type="button" id="aba-loja" aria-controls="sec-loja" aria-selected="false">Loja</button>
   </nav>
 
@@ -86,6 +87,21 @@
       <button class="btn-secundario" type="button" id="btn-adicionais">Adicionais</button>
     </div>
     <div id="lista-produtos"></div>
+  </section>
+
+  <section id="sec-caixa" class="adm-secao" role="tabpanel" aria-labelledby="aba-caixa" hidden>
+    <div class="adm-filas cx-tipos" role="group" aria-label="Período">
+      <button type="button" data-cx-tipo="dia" class="ativo" aria-pressed="true">Dia</button>
+      <button type="button" data-cx-tipo="semana" aria-pressed="false">Semana</button>
+      <button type="button" data-cx-tipo="mes" aria-pressed="false">Mês</button>
+      <button type="button" data-cx-tipo="ano" aria-pressed="false">Ano</button>
+    </div>
+    <div class="cx-nav">
+      <button type="button" class="icone-btn" id="cx-ant" aria-label="Período anterior">‹</button>
+      <h2 id="cx-rotulo" aria-live="polite">Hoje</h2>
+      <button type="button" class="icone-btn" id="cx-prox" aria-label="Próximo período">›</button>
+    </div>
+    <div id="cx-conteudo"></div>
   </section>
 
   <section id="sec-loja" class="adm-secao" role="tabpanel" aria-labelledby="aba-loja" hidden>

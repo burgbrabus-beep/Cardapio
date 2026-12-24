@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Painel da loja — BrabusBurg</title>
+<meta name="claude:search" content="Painel administrativo de uma hamburgueria. A dona entra com e-mail e senha, acompanha os pedidos, muda preços, cadastra produtos com foto, marca itens como esgotados e abre ou fecha a loja. Visual preto e laranja, feito para usar no celular.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0B0B0B">
+<link rel="icon" href="img/icone.png">
+<link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Archivo:wght@400;500;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/admin.css">
+</head>
+<body class="admin">
+
+<header class="adm-topo">
+  <img src="img/icone.png" alt="" width="40" height="40">
+  <h1>Painel da loja</h1>
+  <button id="btn-sair" class="adm-sair" type="button" hidden>Sair</button>
+</header>
+
+<p id="aviso-demo" class="adm-demo" hidden>Modo demonstração: as mudanças não são salvas de verdade. Um pedido de exemplo chega 12 segundos depois de entrar.</p>
+
+<!-- AVISO DE PEDIDO NOVO -->
+<div id="alerta-pedido" class="adm-alerta" role="alert" hidden>
+  <div class="adm-alerta-texto"><strong>NOVO PEDIDO!</strong><span id="alerta-texto"></span></div>
+  <button type="button" id="alerta-ver" class="adm-alerta-btn">Ver pedido</button>
+</div>
+
+<!-- LOGIN -->
+<main id="tela-login" class="adm-centro" hidden>
+  <form id="form-login" class="adm-cartao" novalidate>
+    <h2>Entrar</h2>
+    <label class="campo"><span>E-mail</span><input id="login-email" type="email" autocomplete="username" required></label>
+    <label class="campo"><span>Senha</span><input id="login-senha" type="password" autocomplete="current-password" required></label>
+    <p class="erro" id="login-erro" role="alert"></p>
+    <button class="btn-principal" type="submit">Entrar</button>
+    <button class="link" type="button" id="btn-esqueci">Esqueci minha senha</button>
+  </form>
+</main>
+
+<!-- NOVA SENHA (link do e-mail de recuperação) -->
+<main id="tela-senha" class="adm-centro" hidden>
+  <form id="form-senha" class="adm-cartao" novalidate>
+    <h2>Criar nova senha</h2>
+    <label class="campo"><span>Nova senha (mínimo 8 caracteres)</span><input id="nova-senha" type="password" autocomplete="new-password" minlength="8" required></label>
+    <p class="erro" id="senha-erro" role="alert"></p>
+    <button class="btn-principal" type="submit">Salvar senha</button>
+  </form>
+</main>
+
+<!-- PAINEL -->
+<main id="painel-adm" hidden>
+  <div class="adm-status">
+    <span id="ao-vivo" class="ao-vivo"><span class="ponto" aria-hidden="true"></span><span id="ao-vivo-texto">Conectando…</span></span>
+    <button type="button" id="btn-som" class="adm-som" aria-pressed="true">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+      <span id="btn-som-texto">Som ligado</span>
+    </button>
+  </div>
+  <button type="button" id="ativar-som" class="adm-ativar-som" hidden>Toque aqui para ativar o som e as notificações de pedidos</button>
+  <nav class="adm-abas" role="tablist" aria-label="Seções do painel">
+    <button role="tab" type="button" id="aba-pedidos" aria-controls="sec-pedidos" aria-selected="true">Pedidos</button>
+    <button role="tab" type="button" id="aba-cardapio" aria-controls="sec-cardapio" aria-selected="false">Cardápio</button>
+    <button role="tab" type="button" id="aba-loja" aria-controls="sec-loja" aria-selected="false">Loja</button>
+  </nav>
+
+  <section id="sec-pedidos" class="adm-secao" role="tabpanel" aria-labelledby="aba-pedidos">
+    <div class="adm-filas" role="group" aria-label="Filas de pedidos">
+      <button type="button" data-filtro="novos" class="ativo" aria-pressed="true">Novos <span class="conta" data-conta="novos" hidden></span></button>
+      <button type="button" data-filtro="preparo" aria-pressed="false">Em preparo <span class="conta" data-conta="preparo" hidden></span></button>
+      <button type="button" data-filtro="entrega" aria-pressed="false">Indo para entrega <span class="conta" data-conta="entrega" hidden></span></button>
+      <button type="button" data-filtro="historico" aria-pressed="false">Finalizados <span class="conta" data-conta="historico" hidden></span></button>
+    </div>
+    <div id="lista-pedidos" aria-live="polite"></div>
+  </section>
+
+  <section id="sec-cardapio" class="adm-secao" role="tabpanel" aria-labelledby="aba-cardapio" hidden>
+    <div class="adm-botoes">
+      <button class="btn-principal" type="button" id="btn-novo">+ Novo produto</button>
+      <button class="btn-secundario" type="button" id="btn-categorias">Categorias</button>
+      <button class="btn-secundario" type="button" id="btn-adicionais">Adicionais</button>
+    </div>
+    <div id="lista-produtos"></div>
+  </section>
+
+  <section id="sec-loja" class="adm-secao" role="tabpanel" aria-labelledby="aba-loja" hidden>
+    <form id="form-loja" class="adm-cartao" novalidate>
+      <label class="chave">
+        <input type="checkbox" id="cfg-aberta">
+        <span class="chave-trilho" aria-hidden="true"></span>
+        <span class="chave-texto"><strong id="cfg-aberta-texto">Loja aberta</strong><small>Fechada, o cardápio aparece, mas ninguém consegue pedir.</small></span>
+      </label>
+      <div class="grade-2">
+        <label class="campo"><span>Taxa de entrega (R$)</span><input id="cfg-taxa" inputmode="decimal"></label>
+        <label class="campo"><span>Pedido mínimo (R$)</span><input id="cfg-minimo" inputmode="decimal"></label>
+      </div>
+      <label class="campo"><span>Horário (aparece no topo do cardápio)</span><input id="cfg-horario" maxlength="60" placeholder="Ex.: Ter. a dom. · 18h às 23h"></label>
+      <label class="campo"><span>WhatsApp que recebe os pedidos</span><input id="cfg-whats" type="tel" inputmode="tel" placeholder="(00) 00000-0000"></label>
+      <p class="erro" id="loja-erro" role="alert"></p>
+      <button class="btn-principal" type="submit">Salvar</button>
+    </form>
+    <section class="adm-cartao" aria-labelledby="som-titulo">
+      <h3 id="som-titulo">Som do aviso de pedido</h3>
+      <p class="dica" style="margin:0">Toca quando chega pedido novo. A escolha vale para <strong>este aparelho</strong>.</p>
+      <div class="sons" role="radiogroup" aria-labelledby="som-titulo">
+        <div class="som-linha">
+          <label class="opcao"><input type="radio" name="som" value="campainha"><span class="opcao-texto"><strong>Campainha</strong><small>Ding-dong alegre</small></span></label>
+          <button type="button" class="btn-ouvir" data-ouvir="campainha" aria-label="Ouvir Campainha">Ouvir</button>
+        </div>
+        <div class="som-linha">
+          <label class="opcao"><input type="radio" name="som" value="sino"><span class="opcao-texto"><strong>Sino</strong><small>Sino de balcão, mais suave</small></span></label>
+          <button type="button" class="btn-ouvir" data-ouvir="sino" aria-label="Ouvir Sino">Ouvir</button>
+        </div>
+        <div class="som-linha">
+          <label class="opcao"><input type="radio" name="som" value="alarme"><span class="opcao-texto"><strong>Alarme forte</strong><small>Para cozinha barulhenta</small></span></label>
+          <button type="button" class="btn-ouvir" data-ouvir="alarme" aria-label="Ouvir Alarme forte">Ouvir</button>
+        </div>
+        <div class="som-linha">
+          <label class="opcao"><input type="radio" name="som" value="meu"><span class="opcao-texto"><strong>Meu som</strong><small id="som-arquivo-nome">Nenhum arquivo escolhido ainda.</small></span></label>
+          <button type="button" class="btn-ouvir" data-ouvir="meu" aria-label="Ouvir Meu som">Ouvir</button>
+        </div>
+      </div>
+      <label class="btn-secundario foto-botao">
+        <input type="file" id="som-arquivo" accept="audio/*,.mp3,.m4a,.wav,.ogg" class="sr">
+        <span>Escolher arquivo de som</span>
+      </label>
+      <p class="dica" style="margin:0">MP3 curto, de até 1,5 MB (uns 15 segundos). Pode ser uma música ou uma gravação de voz.</p>
+      <p class="erro" id="som-erro" role="alert"></p>
+    </section>
+    <a class="btn-secundario" href="./" target="_blank" rel="noopener">Ver o cardápio como cliente</a>
+  </section>
+</main>
+
+<!-- EDITAR PRODUTO -->
+<div id="modal-produto" class="painel" hidden>
+  <div class="painel-fundo" data-fechar></div>
+  <section class="painel-caixa" role="dialog" aria-modal="true" aria-labelledby="modal-titulo">
+    <header class="painel-topo">
+      <span style="width:44px"></span>
+      <h2 id="modal-titulo" tabindex="-1">Produto</h2>
+      <button class="icone-btn" type="button" data-fechar aria-label="Fechar">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>
+      </button>
+    </header>
+    <form id="form-produto" class="painel-corpo form" novalidate>
+      <div class="foto-editor">
+        <div class="foto-previa" id="foto-previa"></div>
+        <label class="btn-secundario foto-botao">
+          <input type="file" id="prod-foto" accept="image/*" class="sr">
+          <span id="foto-rotulo">Escolher foto</span>
+        </label>
+      </div>
+      <label class="campo"><span>Nome</span><input id="prod-nome" maxlength="60" required></label>
+      <label class="campo"><span>Descrição</span><textarea id="prod-desc" rows="3" maxlength="200"></textarea></label>
+      <div class="grade-2">
+        <label class="campo"><span>Preço (R$)</span><input id="prod-preco" inputmode="decimal" required placeholder="0,00"></label>
+        <label class="campo"><span>Categoria</span>
+          <select id="prod-cat"></select>
+        </label>
+      </div>
+      <fieldset class="combo-editor" id="combo-editor" hidden>
+        <legend>O que vem no combo</legend>
+        <ul id="combo-itens" class="combo-itens"></ul>
+        <label class="campo"><span>Adicionar item ao combo</span>
+          <select id="combo-add"><option value="">Escolha um produto…</option></select>
+        </label>
+        <p class="dica" id="combo-resumo"></p>
+      </fieldset>
+      <label class="chave">
+        <input type="checkbox" id="prod-ativo" checked>
+        <span class="chave-trilho" aria-hidden="true"></span>
+        <span class="chave-texto"><strong>Disponível</strong><small>Desligue quando acabar: some do cardápio.</small></span>
+      </label>
+      <label class="chave" id="linha-aceita-ad">
+        <input type="checkbox" id="prod-aceita-ad">
+        <span class="chave-trilho" aria-hidden="true"></span>
+        <span class="chave-texto"><strong>Aceita adicionais</strong><small>O cliente pode escolher extras, como bacon ou cheddar.</small></span>
+      </label>
+      <button type="button" class="btn-perigo" id="btn-excluir">Excluir produto</button>
+    </form>
+    <footer class="painel-rodape">
+      <p class="erro" id="prod-erro" role="alert"></p>
+      <button class="btn-principal" type="submit" form="form-produto" id="btn-salvar-prod">Salvar</button>
+    </footer>
+  </section>
+</div>
+
+<!-- CATEGORIAS -->
+<div id="modal-categorias" class="painel" hidden>
+  <div class="painel-fundo" data-fechar-cat></div>
+  <section class="painel-caixa" role="dialog" aria-modal="true" aria-labelledby="cat-titulo">
+    <header class="painel-topo">
+      <span style="width:44px"></span>
+      <h2 id="cat-titulo" tabindex="-1">Categorias</h2>
+      <button class="icone-btn" type="button" data-fechar-cat aria-label="Fechar">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>
+      </button>
+    </header>
+    <div class="painel-corpo">
+      <form id="form-categoria" class="adm-cartao form" novalidate>
+        <h3 id="cat-form-titulo">Nova categoria</h3>
+        <label class="campo"><span>Nome</span><input id="cat-nome" maxlength="30" placeholder="Ex.: Sobremesas" required></label>
+        <label class="campo"><span>Frase embaixo do nome (opcional)</span><input id="cat-sub" maxlength="50" placeholder="Ex.: Pra fechar com chave de ouro"></label>
+        <label class="chave">
+          <input type="checkbox" id="cat-combo">
+          <span class="chave-trilho" aria-hidden="true"></span>
+          <span class="chave-texto"><strong>Categoria de combos</strong><small>Os produtos dela juntam outros produtos.</small></span>
+        </label>
+        <p class="erro" id="cat-erro" role="alert"></p>
+        <div class="adm-botoes">
+          <button class="btn-principal" type="submit" id="cat-salvar">Adicionar categoria</button>
+          <button class="btn-secundario" type="button" id="cat-cancelar" hidden>Cancelar edição</button>
+        </div>
+      </form>
+      <p class="dica">Use as setas para mudar a ordem no cardápio. Categoria escondida não aparece para o cliente.</p>
+      <ul id="lista-categorias" class="adm-cats"></ul>
+    </div>
+  </section>
+</div>
+
+<!-- ADICIONAIS -->
+<div id="modal-adicionais" class="painel" hidden>
+  <div class="painel-fundo" data-fechar-adic></div>
+  <section class="painel-caixa" role="dialog" aria-modal="true" aria-labelledby="adic-titulo">
+    <header class="painel-topo">
+      <span style="width:44px"></span>
+      <h2 id="adic-titulo" tabindex="-1">Adicionais</h2>
+      <button class="icone-btn" type="button" data-fechar-adic aria-label="Fechar">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>
+      </button>
+    </header>
+    <div class="painel-corpo">
+      <form id="form-adicional" class="adm-cartao form" novalidate>
+        <h3 id="adic-form-titulo">Novo adicional</h3>
+        <div class="grade-2">
+          <label class="campo"><span>Nome</span><input id="adic-nome" maxlength="40" placeholder="Ex.: Bacon" required></label>
+          <label class="campo"><span>Preço (R$)</span><input id="adic-preco" inputmode="decimal" placeholder="0,00" required></label>
+        </div>
+        <p class="erro" id="adic-erro" role="alert"></p>
+        <div class="adm-botoes">
+          <button class="btn-principal" type="submit" id="adic-salvar">Adicionar</button>
+          <button class="btn-secundario" type="button" id="adic-cancelar" hidden>Cancelar edição</button>
+        </div>
+      </form>
+      <p class="dica">Os adicionais valem para todos os produtos com a chave <strong>Aceita adicionais</strong> ligada. Bebidas nunca mostram adicionais. Desligue um adicional quando ele acabar.</p>
+      <ul id="lista-adicionais" class="adm-cats"></ul>
+    </div>
+  </section>
+</div>
+
+<div id="aviso" class="adm-toast" role="status" aria-live="polite"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
+<script src="js/config.js"></script>
+<script src="js/cardapio-demo.js"></script>
+<script src="js/admin.js"></script>
+</body>
+</html>

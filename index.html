@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>BrabusBurg — Cardápio e pedidos</title>
+<meta name="claude:search" content="Cardápio online de hamburgueria com pedido pelo celular. O cliente escolhe hambúrgueres, cachorros-quentes, batatas e bebidas, informa o endereço e escolhe pagar por Pix, cartão, Mercado Pago ou na entrega. Visual preto e laranja com logo de hambúrguer coroado, parecido com apps de delivery.">
+
+<meta name="description" content="Peça seu hambúrguer artesanal BrabusBurg direto pelo cardápio online.">
+<meta name="theme-color" content="#0B0B0B">
+<link rel="icon" href="img/icone.png">
+<link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Archivo:wght@400;500;700;800;900&family=Kaushan+Script&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<a class="pular" href="#cardapio">Pular para o cardápio</a>
+
+<header class="topo">
+  <img class="topo-logo" src="img/logo.png" alt="BrabusBurg — hambúrguer artesanal" width="900" height="861">
+  <div class="topo-info">
+    <span id="status-loja" class="status-loja">Aberto agora</span>
+    <span id="info-entrega" class="info-entrega"></span>
+  </div>
+</header>
+
+<nav class="categorias" aria-label="Categorias do cardápio">
+  <div id="categorias" class="categorias-trilho"></div>
+</nav>
+
+<main id="cardapio" class="cardapio" tabindex="-1">
+  <p class="carregando">Carregando o cardápio…</p>
+</main>
+
+<footer class="rodape">
+  <img src="img/icone.png" alt="" width="56" height="56">
+  <p>BrabusBurg · hambúrguer artesanal</p>
+  <p id="rodape-whats"></p>
+  <p><a class="link-loja" href="admin.html">Área da loja</a></p>
+</footer>
+
+<!-- Barra fixa da sacola -->
+<div id="barra-sacola" class="barra-sacola" hidden>
+  <button id="abrir-sacola" class="barra-botao" type="button">
+    <span class="barra-qtd" id="barra-qtd">0</span>
+    <span class="barra-texto">Ver sacola</span>
+    <span class="barra-total" id="barra-total">R$ 0,00</span>
+  </button>
+</div>
+
+<!-- Painel do pedido -->
+<div id="painel" class="painel" hidden>
+  <div class="painel-fundo" data-acao="fechar"></div>
+  <section class="painel-caixa" role="dialog" aria-modal="true" aria-labelledby="painel-titulo">
+    <header class="painel-topo">
+      <button class="icone-btn" type="button" id="painel-voltar" aria-label="Voltar">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <h2 id="painel-titulo">Sua sacola</h2>
+      <button class="icone-btn" type="button" data-acao="fechar" aria-label="Fechar">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>
+      </button>
+    </header>
+    <ol class="passos" id="passos" aria-label="Etapas do pedido">
+      <li data-passo="sacola">Sacola</li>
+      <li data-passo="entrega">Entrega</li>
+      <li data-passo="pagamento">Pagamento</li>
+      <li data-passo="revisao">Revisão</li>
+    </ol>
+    <div class="painel-corpo" id="painel-corpo"></div>
+    <footer class="painel-rodape">
+      <p class="erro" id="painel-erro" role="alert"></p>
+      <div class="painel-totais" id="painel-totais"></div>
+      <button class="btn-principal" type="button" id="painel-avancar">Continuar</button>
+    </footer>
+  </section>
+</div>
+
+<!-- Adicionais -->
+<div id="modal-ad" class="painel" hidden>
+  <div class="painel-fundo" data-fechar-ad></div>
+  <section class="painel-caixa" role="dialog" aria-modal="true" aria-labelledby="ad-titulo">
+    <header class="painel-topo">
+      <span style="width:44px"></span>
+      <h2 id="ad-titulo" tabindex="-1">Produto</h2>
+      <button class="icone-btn" type="button" data-fechar-ad aria-label="Fechar">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>
+      </button>
+    </header>
+    <div class="painel-corpo">
+      <p class="ad-base" id="ad-base"></p>
+      <fieldset class="grupo">
+        <legend>Quer adicionais?</legend>
+        <p class="dica" style="margin:0 0 4px">Opcional. Marque quantos quiser.</p>
+        <div id="ad-lista" class="ad-lista"></div>
+      </fieldset>
+      <label class="campo" style="margin-top:14px"><span>Observação (opcional)</span>
+        <input id="ad-obs" maxlength="140" placeholder="Ex.: sem cebola, ponto da carne bem passado">
+      </label>
+    </div>
+    <footer class="painel-rodape">
+      <button class="btn-principal" type="button" id="ad-confirmar">Adicionar</button>
+    </footer>
+  </section>
+</div>
+
+<script src="js/config.js"></script>
+<script src="js/cardapio-demo.js"></script>
+<script src="js/mensagem.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

@@ -139,7 +139,7 @@
     let prods = (window.CARDAPIO_DEMO || []).map((p, i) => ({ itens_combo: null, ...p, ativo: true, ordem: i, imagem_url: null }));
     let cats = (window.CATEGORIAS_DEMO || []).map((c) => ({ ...c }));
     let adds = (window.ADICIONAIS_DEMO || []).map((a, i) => ({ ...a, ativo: true, ordem: i }));
-    let cfg = { loja_aberta: true, taxa_entrega: CFG.TAXA_ENTREGA ?? 5, pedido_minimo: 0, texto_horario: '', whatsapp: '' };
+    let cfg = { loja_aberta: true, taxa_entrega: CFG.TAXA_ENTREGA ?? 5, pedido_minimo: 0, texto_horario: '', whatsapp: '', horarios: [0, 1, 2, 3, 4, 5, 6].map((d) => (d === 6 ? null : { abre: '17:00', fecha: '00:00' })) };
     const agora = Date.now();
     let peds = [
       { id: 'd1', numero: 12, criado_em: new Date(agora - 4 * 60e3).toISOString(), status: 'pago', cliente_nome: 'Cliente de exemplo', cliente_telefone: '87999990000',
@@ -1020,16 +1020,57 @@
   });
 
   // ---------- LOJA ----------
-  function textoAberta() { $('#cfg-aberta-texto').textContent = $('#cfg-aberta').checked ? 'Loja aberta' : 'Loja fechada'; }
-  $('#cfg-aberta').addEventListener('change', textoAberta);
+  const HORARIO_PADRAO = [0, 1, 2, 3, 4, 5, 6].map((d) => (d === 6 ? null : { abre: '17:00', fecha: '00:00' }));
+  let lojaTemHorarios = false, lojaCfg = {};
+  const OPCOES_HORA = Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`);
+  function seletorHora(attr, d, valor, rotulo, ligado) {
+    const v = OPCOES_HORA.includes(valor) ? valor : null;
+    const extra = valor && !v ? `<option value="${esc(valor)}" selected>${esc(valor)}</option>` : '';
+    return `<select ${attr}="${d}" aria-label="${rotulo}"${ligado ? '' : ' disabled'}>${extra}${OPCOES_HORA.map((o) => `<option value="${o}"${o === v ? ' selected' : ''}>${o}</option>`).join('')}</select>`;
+  }
+  function renderHorarios(h) {
+    $('#lista-horarios').innerHTML = window.BBHorario.NOMES.map((nome, d) => {
+      const v = h[d]; const Nome = nome[0].toUpperCase() + nome.slice(1);
+      return `<div class="horario-linha${v ? '' : ' folga'}" data-dia="${d}">
+        <label class="horario-dia"><input type="checkbox" data-h-abre-dia="${d}"${v ? ' checked' : ''}> <span class="dia-longo">${Nome}</span><span class="dia-curto" aria-hidden="true">${Nome.slice(0, 3)}</span></label>
+        <span class="horario-horas">
+          ${seletorHora('data-h-abre', d, v?.abre || '17:00', `${nome}: abre às`, !!v)}
+          <span class="horario-as">às</span>
+          ${seletorHora('data-h-fecha', d, v?.fecha || '00:00', `${nome}: fecha às`, !!v)}
+        </span>
+        <span class="horario-folga">Folga</span>
+      </div>`;
+    }).join('');
+  }
+  function lerHorarios() {
+    return window.BBHorario.NOMES.map((n, d) => (!$(`[data-h-abre-dia="${d}"]`).checked ? null
+      : { abre: $(`[data-h-abre="${d}"]`).value, fecha: $(`[data-h-fecha="${d}"]`).value }));
+  }
+  function mostrarAgora() {
+    const est = window.BBHorario.estadoLoja({ loja_aberta: $('#cfg-aberta').checked, horarios: lojaTemHorarios ? lerHorarios() : null });
+    const el = $('#cfg-agora');
+    el.className = `cfg-agora ${est.aberta ? 'on' : 'off'}`;
+    el.textContent = `Agora o cardápio mostra: ${est.aberta ? 'ABERTO' : 'FECHADO'}${est.texto ? ` · ${est.texto}` : ''}`;
+    $('#cfg-aberta-texto').textContent = $('#cfg-aberta').checked ? 'Receber pedidos: ligado' : 'Receber pedidos: desligado (loja fechada)';
+  }
+  $('#cfg-aberta').addEventListener('change', mostrarAgora);
+  $('#lista-horarios').addEventListener('change', (e) => {
+    const c = e.target.closest('[data-h-abre-dia]');
+    if (c) { const d = c.dataset.hAbreDia; const linha = c.closest('.horario-linha'); linha.classList.toggle('folga', !c.checked); linha.querySelectorAll('select').forEach((i) => { i.disabled = !c.checked; }); }
+    mostrarAgora();
+  });
   async function carregarLoja() {
     try {
-      const c = await api.config();
-      $('#cfg-aberta').checked = !!c.loja_aberta; textoAberta();
+      const c = await api.config(); lojaCfg = c;
+      lojaTemHorarios = 'horarios' in c;
+      $('#cfg-aberta').checked = !!c.loja_aberta;
+      renderHorarios(Array.isArray(c.horarios) && c.horarios.length === 7 ? c.horarios : HORARIO_PADRAO);
+      $('#cfg-horarios').hidden = !lojaTemHorarios;
       $('#cfg-taxa').value = decimal(c.taxa_entrega);
       $('#cfg-minimo').value = decimal(c.pedido_minimo);
-      $('#cfg-horario').value = c.texto_horario || '';
       $('#cfg-whats').value = tel(digitos(c.whatsapp).replace(/^55(?=\d{10,11}$)/, ''));
+      mostrarAgora();
+      if (!lojaTemHorarios) $('#loja-erro').textContent = 'Para a loja abrir e fechar sozinha, rode o SQL da atualização do horário no Supabase.';
     } catch (e) { $('#loja-erro').textContent = erroLegivel(e); }
   }
   $('#form-loja').addEventListener('submit', async (ev) => {
@@ -1040,14 +1081,19 @@
     if (!(taxa >= 0)) { erro.textContent = 'Taxa de entrega inválida.'; return; }
     if (!(minimo >= 0)) { erro.textContent = 'Pedido mínimo inválido.'; return; }
     if (w.length < 10) { erro.textContent = 'Informe o WhatsApp com DDD. É para ele que os pedidos vão.'; return; }
+    const horarios = lerHorarios();
+    const ruim = horarios.findIndex((h) => h && (!h.abre || !h.fecha || h.abre === h.fecha));
+    if (lojaTemHorarios && ruim >= 0) { erro.textContent = `Confira o horário de ${window.BBHorario.NOMES[ruim]}: a hora de abrir e a de fechar não podem ser iguais.`; return; }
+    if (lojaTemHorarios && horarios.every((h) => !h)) { erro.textContent = 'Marque pelo menos um dia de funcionamento.'; return; }
     try {
       await api.salvarConfig({
         loja_aberta: $('#cfg-aberta').checked, taxa_entrega: Math.round(taxa * 100) / 100, pedido_minimo: Math.round(minimo * 100) / 100,
-        texto_horario: $('#cfg-horario').value.trim(), whatsapp: zap(w)
+        whatsapp: zap(w), ...(lojaTemHorarios ? { horarios } : {})
       });
       avisar('Configurações salvas!');
     } catch (e) { erro.textContent = erroLegivel(e); }
   });
+  setInterval(() => { if (!$('#sec-loja').hidden && $('#cfg-agora').textContent) mostrarAgora(); }, 60000);
   $('#cfg-whats').addEventListener('input', (e) => { e.target.value = tel(digitos(e.target.value).slice(0, 11)); });
 
   // ---------- início ----------

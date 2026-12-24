@@ -197,3 +197,22 @@
 .cx-cancelados-topo h3 { margin: 0; font: 400 22px/1 var(--titulo); text-transform: uppercase; letter-spacing: .02em; }
 .cx-cancelados-topo .btn-perigo { width: auto; margin: 0; min-height: 40px; padding: 0 14px; }
 .cx-cancelados .dica { margin: 0; }
+
+/* ---------- horário da loja ---------- */
+.cfg-agora { margin: 0; padding: 12px 14px; border-radius: 12px; font-weight: 800; font-size: 15px; }
+.cfg-agora.on { background: rgba(61, 220, 132, .12); color: var(--verde, #3ddc84); }
+.cfg-agora.off { background: rgba(255, 92, 92, .12); color: var(--vermelho, #ff5c5c); }
+.horarios { border: 1px solid var(--borda); border-radius: 14px; padding: 12px; margin: 0; display: grid; gap: 6px; min-width: 0; }
+.horarios legend { font-weight: 900; padding: 0 6px; }
+.horario-linha { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 52px; border-bottom: 1px solid var(--borda); }
+.horario-linha:last-child { border-bottom: 0; }
+.horario-dia { display: flex; align-items: center; gap: 8px; font-weight: 800; min-height: 44px; cursor: pointer; white-space: nowrap; }
+.horario-dia input { width: 22px; height: 22px; flex: none; accent-color: var(--laranja); }
+.horario-dia .dia-curto { display: none; }
+.horario-horas { display: flex; align-items: center; gap: 6px; }
+.horario-horas select { min-height: 42px; padding: 0 8px; border-radius: 10px; border: 1px solid var(--borda); background: #111; color: #fff; font: inherit; font-weight: 800; font-size: 16px; color-scheme: dark; }
+.horario-as { color: var(--suave); font-size: 14px; }
+.horario-folga { display: none; color: var(--suave); font-weight: 700; }
+.horario-linha.folga .horario-horas { display: none; }
+.horario-linha.folga .horario-folga { display: inline; }
+@media (max-width: 430px) { .horario-dia .dia-longo { display: none; } .horario-dia .dia-curto { display: inline; } }

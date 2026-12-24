@@ -74,7 +74,7 @@
     // configurações que a dona muda no painel valem mais que o config.js
     if (cfg) Object.assign(CFG, {
       LOJA_ABERTA: cfg.loja_aberta, TAXA_ENTREGA: Number(cfg.taxa_entrega), PEDIDO_MINIMO: Number(cfg.pedido_minimo),
-      TEXTO_HORARIO: cfg.texto_horario || '', WHATSAPP: cfg.whatsapp || CFG.WHATSAPP
+      TEXTO_HORARIO: cfg.texto_horario || '', WHATSAPP: cfg.whatsapp || CFG.WHATSAPP, HORARIOS: cfg.horarios || null
     });
     CATEGORIAS = cats.map((c) => ({ id: c.slug, nome: c.nome, sub: c.subtitulo || '', combo: !!c.eh_combo }));
     prods = prods.map((p) => ({ ...p, preco: Number(p.preco) }));
@@ -493,7 +493,8 @@
     if (etapa === 'sacola') {
       if (!t.qtd) return 'Sua sacola está vazia.';
       if (CFG.PEDIDO_MINIMO && t.sub < CFG.PEDIDO_MINIMO) return `O pedido mínimo é de ${brl(CFG.PEDIDO_MINIMO)}.`;
-      if (CFG.LOJA_ABERTA === false) return 'A loja está fechada agora. Volte no nosso horário!';
+      const est = estadoAgora();
+      if (!est.aberta) return `A loja está fechada agora.${est.texto && !est.manual ? ` ${est.texto}.` : ' Volte no nosso horário!'}`;
     }
     if (etapa === 'entrega') {
       lerEntrega();
@@ -674,12 +675,18 @@
   });
 
   // ---------- início ----------
+  const estadoAgora = () => (window.BBHorario
+    ? window.BBHorario.estadoLoja({ loja_aberta: CFG.LOJA_ABERTA, horarios: CFG.HORARIOS })
+    : { aberta: CFG.LOJA_ABERTA !== false, texto: '' });
+  setInterval(() => renderTopo(), 60000);   // abre e fecha sozinho com a página aberta
   function renderTopo() {
     const st = $('#status-loja');
-    st.textContent = CFG.LOJA_ABERTA === false ? 'Fechado agora' : 'Aberto agora';
-    st.classList.toggle('fechado', CFG.LOJA_ABERTA === false);
+    const est = estadoAgora();
+    st.textContent = est.aberta ? 'Aberto agora' : 'Fechado agora';
+    st.classList.toggle('fechado', !est.aberta);
     const partes = [];
-    if (CFG.TEXTO_HORARIO) partes.push(CFG.TEXTO_HORARIO);
+    // com horário automático, mostra "Fecha à meia-noite" / "Abre hoje às 17h"; sem ele, o texto livre do painel
+    if (est.texto && !est.manual) partes.push(est.texto); else if (CFG.TEXTO_HORARIO) partes.push(CFG.TEXTO_HORARIO);
     partes.push(Number(CFG.TAXA_ENTREGA) ? `Entrega ${brl(CFG.TAXA_ENTREGA)}` : 'Entrega grátis');
     $('#info-entrega').textContent = partes.join(' · ');
     const w = digitos(CFG.WHATSAPP);

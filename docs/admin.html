@@ -12,8 +12,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Archivo:wght@400;500;700;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=20261224">
-<link rel="stylesheet" href="css/admin.css?v=20261224">
+<link rel="stylesheet" href="css/style.css?v=20261224b">
+<link rel="stylesheet" href="css/admin.css?v=20261224b">
 </head>
 <body class="admin">
 
@@ -106,16 +106,21 @@
 
   <section id="sec-loja" class="adm-secao" role="tabpanel" aria-labelledby="aba-loja" hidden>
     <form id="form-loja" class="adm-cartao" novalidate>
+      <p id="cfg-agora" class="cfg-agora" aria-live="polite"></p>
       <label class="chave">
         <input type="checkbox" id="cfg-aberta">
         <span class="chave-trilho" aria-hidden="true"></span>
-        <span class="chave-texto"><strong id="cfg-aberta-texto">Loja aberta</strong><small>Fechada, o cardápio aparece, mas ninguém consegue pedir.</small></span>
+        <span class="chave-texto"><strong id="cfg-aberta-texto">Receber pedidos</strong><small>Desligue para fechar na hora, mesmo dentro do horário (ex.: imprevisto). Ligue de novo e a loja volta a seguir o horário.</small></span>
       </label>
+      <fieldset class="horarios" id="cfg-horarios">
+        <legend>Horário de funcionamento</legend>
+        <p class="dica" style="margin:0 0 6px">A loja abre e fecha sozinha nesses horários (hora de Pernambuco). Desmarque o dia de folga.</p>
+        <div id="lista-horarios"></div>
+      </fieldset>
       <div class="grade-2">
         <label class="campo"><span>Taxa de entrega (R$)</span><input id="cfg-taxa" inputmode="decimal"></label>
         <label class="campo"><span>Pedido mínimo (R$)</span><input id="cfg-minimo" inputmode="decimal"></label>
       </div>
-      <label class="campo"><span>Horário (aparece no topo do cardápio)</span><input id="cfg-horario" maxlength="60" placeholder="Ex.: Ter. a dom. · 18h às 23h"></label>
       <label class="campo"><span>WhatsApp que recebe os pedidos</span><input id="cfg-whats" type="tel" inputmode="tel" placeholder="(00) 00000-0000"></label>
       <p class="erro" id="loja-erro" role="alert"></p>
       <button class="btn-principal" type="submit">Salvar</button>
@@ -276,8 +281,9 @@
 <div id="aviso" class="adm-toast" role="status" aria-live="polite"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
-<script src="js/config.js?v=20261224"></script>
-<script src="js/cardapio-demo.js?v=20261224"></script>
-<script src="js/admin.js?v=20261224"></script>
+<script src="js/config.js?v=20261224b"></script>
+<script src="js/cardapio-demo.js?v=20261224b"></script>
+<script src="js/horario.js?v=20261224b"></script>
+<script src="js/admin.js?v=20261224b"></script>
 </body>
 </html>

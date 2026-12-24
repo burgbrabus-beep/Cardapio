@@ -192,6 +192,8 @@ input::placeholder, textarea::placeholder { color: #8a8a8a; }
 .ad-base { margin: 0 0 14px; color: var(--suave); font-size: 14px; }
 .ad-lista { display: grid; gap: 8px; }
 .ad-lista .opcao input { accent-color: var(--laranja); }
+.ad-preco.ad-preco-gratis { color: #4ade80; font-weight: 800; }
+.ad-gratis-aviso { color: var(--laranja); }
 .ad-lista .opcao-texto { flex: 1; }
 .ad-preco { color: var(--laranja); font-weight: 900; white-space: nowrap; }
 .sacola-ad { color: var(--laranja) !important; font-weight: 700; }

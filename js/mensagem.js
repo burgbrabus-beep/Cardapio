@@ -41,7 +41,7 @@
       e.referencia ? `*Referência:* ${e.referencia}` : null,
       '',
       '*Itens*',
-      ...(p.itens || []).map((i) => `${i.qtd}x ${i.nome} — ${brl(i.preco * i.qtd)}${i.inclui ? `\n   (${i.inclui})` : ''}${i.adicionais?.length ? `\n   + ${i.adicionais.map((a) => a.nome).join(', ')}` : ''}${i.obs ? `\n   _obs: ${i.obs}_` : ''}`),
+      ...(p.itens || []).map((i) => `${i.qtd}x ${i.nome} — ${brl(i.preco * i.qtd)}${i.inclui ? `\n   (${i.inclui})` : ''}${i.adicionais?.length ? `\n   + ${i.adicionais.map((a) => a.nome + (a.gratis ? ' (grátis)' : '')).join(', ')}` : ''}${i.obs ? `\n   _obs: ${i.obs}_` : ''}`),
       '',
       `Subtotal: ${brl(p.subtotal)}`,
       `Entrega: ${Number(p.taxa_entrega) ? brl(p.taxa_entrega) : 'Grátis'}`,

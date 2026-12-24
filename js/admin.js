@@ -19,6 +19,11 @@
     historico: ['entregue', 'cancelado']
   };
   const ABERTOS = [...FILAS.novos, ...FILAS.preparo, ...FILAS.entrega];
+  // contam como venda no caixa (pedido na entrega conta assim que é recebido)
+  const VENDIDOS = ['pago', 'recebido', 'em_preparo', 'saiu_para_entrega', 'entregue'];
+  // pode excluir: cancelado, pagamento recusado ou pagamento online abandonado há mais de 1 dia
+  const podeExcluir = (p) => p.status === 'cancelado' || p.status === 'pagamento_recusado'
+    || (p.status === 'aguardando_pagamento' && Date.now() - new Date(p.criado_em).getTime() > 864e5);
   const STATUS = {
     aguardando_pagamento: { nome: 'Aguardando pagamento', tom: 'espera' },
     pago:                 { nome: 'Novo · PAGO',              tom: 'novo',  proximo: ['em_preparo', 'Colocar em preparo'] },
@@ -87,6 +92,7 @@
       excluirCategoria: async (slug) => ok(await sb.from('categorias').delete().eq('slug', slug)),
       salvarProduto: async (p) => {
         const campos = { categoria: p.categoria, nome: p.nome, descricao: p.descricao, preco: p.preco, ativo: p.ativo, imagem_url: p.imagem_url, itens_combo: p.itens_combo, aceita_adicionais: p.aceita_adicionais };
+        if ('adicionais_gratis' in p) campos.adicionais_gratis = p.adicionais_gratis;
         return p.id ? ok(await sb.from('produtos').update(campos).eq('id', p.id)) : ok(await sb.from('produtos').insert(campos));
       },
       disponivel: async (id, ativo) => ok(await sb.from('produtos').update({ ativo }).eq('id', id)),
@@ -111,6 +117,18 @@
         return () => sb.removeChannel(canal);
       },
       statusPedido: async (id, status) => ok(await sb.from('pedidos').update({ status }).eq('id', id)),
+      // caixa: todos os pedidos do período (busca em páginas de 1000)
+      caixa: async (inicio, fim) => {
+        const campos = 'id,numero,criado_em,status,cliente_nome,subtotal,taxa_entrega,total,forma_pagamento,pagamento_detalhe';
+        let todos = [];
+        for (let de = 0; de < 20000; de += 1000) {
+          const pag = ok(await sb.from('pedidos').select(campos).gte('criado_em', inicio.toISOString()).lt('criado_em', fim.toISOString())
+            .order('criado_em', { ascending: false }).range(de, de + 999));
+          todos = todos.concat(pag); if (pag.length < 1000) break;
+        }
+        return todos;
+      },
+      excluirPedidos: async (ids) => ok(await sb.from('pedidos').delete().in('id', ids).select('id')),
       config: async () => ok(await sb.from('configuracoes').select('*').eq('id', 1).single()),
       salvarConfig: async (c) => ok(await sb.from('configuracoes').update({ ...c, atualizado_em: new Date().toISOString() }).eq('id', 1))
     };
@@ -134,6 +152,24 @@
         endereco: { rua: 'Rua Teste', numero: '8', bairro: 'Centro' }, itens: [{ nome: 'Brabo Duplo', qtd: 1, preco: 42.9 }], subtotal: 42.9, taxa_entrega: 5, total: 47.9, forma_pagamento: 'cartao', pagamento_detalhe: null }
     ];
     const espera = () => new Promise((ok) => setTimeout(ok, 150));
+    // demonstração: um ano de pedidos inventados para a aba Caixa
+    let historico = null;
+    function historicoDemo() {
+      if (historico) return historico;
+      let semente = 42; const rnd = () => ((semente = (semente * 16807) % 2147483647) / 2147483647);
+      const nomes = ['Ana', 'Bruno', 'Carla', 'Diego', 'Elaine', 'Fábio', 'Gabi', 'Hugo'];
+      const formas = [['pix', null], ['cartao', null], ['entrega', { entrega_tipo: 'dinheiro' }], ['entrega', { entrega_tipo: 'pix' }], ['entrega', { entrega_tipo: 'cartao' }]];
+      historico = [];
+      for (let i = 0; i < 900; i++) {
+        const dias = Math.floor(rnd() * 365) + (i < 12 ? 0 : 0.2);
+        const d = new Date(agora - dias * 864e5); d.setHours(17 + Math.floor(rnd() * 7), Math.floor(rnd() * 60));
+        if (d.getTime() > agora - 2 * 3600e3) d.setTime(agora - (2 + rnd() * 5) * 3600e3);
+        const sub = Math.round((20 + rnd() * 90) * 10) / 10; const [forma, det] = formas[Math.floor(rnd() * formas.length)];
+        const r = rnd(); const status = r < 0.07 ? 'cancelado' : r < 0.09 ? 'pagamento_recusado' : 'entregue';
+        historico.push({ id: 'h' + i, numero: 1000 + i, criado_em: d.toISOString(), status, cliente_nome: nomes[i % nomes.length], subtotal: sub, taxa_entrega: 5, total: sub + 5, forma_pagamento: forma, pagamento_detalhe: det });
+      }
+      return historico;
+    }
     return {
       aoMudarSessao: () => {},
       sessao: async () => (logado ? { user: { email: 'demo' } } : null),
@@ -166,6 +202,8 @@
         return () => clearTimeout(t);
       },
       statusPedido: async (id, status) => { peds = peds.map((p) => (p.id === id ? { ...p, status } : p)); },
+      caixa: async (inicio, fim) => { await espera(); return [...peds, ...historicoDemo()].filter((p) => { const t = new Date(p.criado_em); return t >= inicio && t < fim; }).map((p) => ({ ...p })); },
+      excluirPedidos: async (ids) => { await espera(); const ok_ = (p) => !ids.includes(p.id) || !podeExcluir(p); peds = peds.filter(ok_); historico = historicoDemo().filter(ok_); return ids; },
       config: async () => ({ ...cfg }),
       salvarConfig: async (c) => { await espera(); cfg = { ...cfg, ...c }; }
     };
@@ -227,7 +265,7 @@
 
   // ---------- abas ----------
   function abrirAba(nome) {
-    ['pedidos', 'cardapio', 'loja'].forEach((n) => {
+    ['pedidos', 'cardapio', 'caixa', 'loja'].forEach((n) => {
       const ativo = n === nome;
       $(`#aba-${n}`).setAttribute('aria-selected', String(ativo));
       $(`#sec-${n}`).hidden = !ativo;
@@ -235,8 +273,9 @@
     if (nome === 'pedidos') carregarPedidos();
     if (nome === 'cardapio') carregarProdutos();
     if (nome === 'loja') { carregarLoja(); marcarSomEscolhido(); }
+    if (nome === 'caixa') carregarCaixa();
   }
-  ['pedidos', 'cardapio', 'loja'].forEach((n) => $(`#aba-${n}`).addEventListener('click', () => abrirAba(n)));
+  ['pedidos', 'cardapio', 'caixa', 'loja'].forEach((n) => $(`#aba-${n}`).addEventListener('click', () => abrirAba(n)));
   $('.adm-abas').addEventListener('keydown', (e) => {
     if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
     const abas = [...document.querySelectorAll('.adm-abas [role=tab]')];
@@ -428,7 +467,7 @@
     atualizarBotaoSom();
     $('#ativar-som').hidden = !!(audio && audio.state === 'running');
     let espera;
-    pararTempoReal = api.aoMudarPedidos(() => { clearTimeout(espera); espera = setTimeout(carregarPedidos, 400); }, marcarConexao);
+    pararTempoReal = api.aoMudarPedidos(() => { clearTimeout(espera); espera = setTimeout(() => { carregarPedidos(); if (!$('#sec-caixa').hidden) carregarCaixa(true); }, 400); }, marcarConexao);
     timerAtualizar = setInterval(carregarPedidos, 15000);   // reserva, caso o tempo real caia
     manterTelaLigada();
     carregarPedidos();
@@ -567,8 +606,13 @@
     return (lista || []).map((i) => `${i.qtd}x ${produtosCache.find((p) => String(p.id) === String(i.id))?.nome || 'item removido'}`).join(' + ');
   }
   const ehBebidaAdm = (slug) => slug === 'bebidas' || /bebida/i.test(categorias.find((c) => c.slug === slug)?.nome || '');
-  function mostrarChaveAdicionais() { $('#linha-aceita-ad').hidden = ehBebidaAdm($('#prod-cat').value); }
+  function mostrarChaveAdicionais() {
+    const bebida = ehBebidaAdm($('#prod-cat').value);
+    $('#linha-aceita-ad').hidden = bebida;
+    $('#linha-ad-gratis').hidden = bebida || !$('#prod-aceita-ad').checked;
+  }
   $('#prod-cat').addEventListener('change', mostrarChaveAdicionais);
+  $('#prod-aceita-ad').addEventListener('change', mostrarChaveAdicionais);
 
   function renderCombo() {
     if (/combo/.test($('#prod-erro').textContent)) $('#prod-erro').textContent = '';
@@ -626,6 +670,7 @@
     $('#prod-foto').value = '';
     previaFoto(editando.imagem_url);
     $('#prod-aceita-ad').checked = p ? !!editando.aceita_adicionais : !ehBebidaAdm(editando.categoria);
+    $('#prod-ad-gratis').value = p && Number(editando.adicionais_gratis) > 0 ? String(editando.adicionais_gratis) : '';
     mostrarChaveAdicionais();
     renderCombo();
     $('#modal-produto').hidden = false;
@@ -655,6 +700,7 @@
     if (!(preco >= 0) || !isFinite(preco)) { erro.textContent = 'Informe o preço. Ex.: 29,90'; $('#prod-preco').focus(); return; }
     const eCombo = ehCombo($('#prod-cat').value);
     if (eCombo && combo.reduce((s, i) => s + i.qtd, 0) < 2) { erro.textContent = 'Um combo precisa ter pelo menos 2 itens.'; $('#combo-add').focus(); return; }
+    const gratis = Math.min(10, Math.max(0, parseInt($('#prod-ad-gratis').value, 10) || 0));
     const b = $('#btn-salvar-prod'); b.disabled = true; b.textContent = fotoNova ? 'Enviando foto…' : 'Salvando…';
     try {
       let imagem_url = editando.imagem_url || null;
@@ -664,7 +710,9 @@
         descricao: $('#prod-desc').value.trim() || null, categoria: $('#prod-cat').value,
         ativo: $('#prod-ativo').checked, imagem_url,
         itens_combo: eCombo ? combo.map((i) => ({ id: Number(i.id) || i.id, qtd: i.qtd })) : null,
-        aceita_adicionais: ehBebidaAdm($('#prod-cat').value) ? false : $('#prod-aceita-ad').checked
+        aceita_adicionais: ehBebidaAdm($('#prod-cat').value) ? false : $('#prod-aceita-ad').checked,
+        // só envia o campo quando o banco já tem a coluna (ou quando a dona preencheu), para não quebrar quem não rodou o SQL
+        ...((gratis > 0 || produtosCache.some((x) => 'adicionais_gratis' in x)) ? { adicionais_gratis: ehBebidaAdm($('#prod-cat').value) || !$('#prod-aceita-ad').checked ? 0 : gratis } : {})
       });
       fecharProduto(); avisar('Produto salvo!'); await carregarProdutos();
     } catch (e) { erro.textContent = erroLegivel(e); }
@@ -819,6 +867,156 @@
       } else return;
       adicionaisCache = await api.adicionais(); renderAdicionaisAdm();
     } catch (e) { avisar(erroLegivel(e), true); }
+  });
+
+  // ---------- CAIXA (financeiro) ----------
+  const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+  const MES_CURTO = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+  const DIA_SEM = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+  const dd = (d) => `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
+  // o dia do caixa vai das 6h às 6h: pedido da 0h30 entra na noite de trabalho que começou antes da meia-noite
+  const CORTE = 6;
+  const turno = (d) => new Date(new Date(d).getTime() - CORTE * 3600e3);
+  const caixa = { tipo: 'dia', ref: turno(Date.now()), dados: [], carregando: false };
+  let excluirArmadoCx = null;
+
+  function limitesPeriodo(tipo, ref) {
+    const r = new Date(ref); let ini, fim, rotulo;
+    if (tipo === 'dia') {
+      ini = new Date(r.getFullYear(), r.getMonth(), r.getDate()); fim = new Date(ini); fim.setDate(fim.getDate() + 1);
+      const hoje = turno(Date.now()); hoje.setHours(0, 0, 0, 0);
+      const dif = Math.round((hoje - ini) / 864e5);
+      rotulo = dif === 0 ? `Hoje, ${dd(ini)}` : dif === 1 ? `Ontem, ${dd(ini)}` : `${DIA_SEM[ini.getDay()]}, ${dd(ini)}/${ini.getFullYear()}`;
+    } else if (tipo === 'semana') {
+      ini = new Date(r.getFullYear(), r.getMonth(), r.getDate() - r.getDay()); fim = new Date(ini); fim.setDate(fim.getDate() + 7);
+      const ult = new Date(fim); ult.setDate(ult.getDate() - 1); rotulo = `${dd(ini)} a ${dd(ult)}`;
+    } else if (tipo === 'mes') {
+      ini = new Date(r.getFullYear(), r.getMonth(), 1); fim = new Date(r.getFullYear(), r.getMonth() + 1, 1);
+      rotulo = `${MESES[ini.getMonth()][0].toUpperCase()}${MESES[ini.getMonth()].slice(1)} de ${ini.getFullYear()}`;
+    } else {
+      ini = new Date(r.getFullYear(), 0, 1); fim = new Date(r.getFullYear() + 1, 0, 1); rotulo = String(ini.getFullYear());
+    }
+    ini.setHours(CORTE); fim.setHours(CORTE);
+    return { ini, fim, rotulo };
+  }
+  function moverPeriodo(passo) {
+    const r = new Date(caixa.ref);
+    if (caixa.tipo === 'dia') r.setDate(r.getDate() + passo);
+    else if (caixa.tipo === 'semana') r.setDate(r.getDate() + 7 * passo);
+    else if (caixa.tipo === 'mes') { r.setDate(1); r.setMonth(r.getMonth() + passo); }
+    else r.setFullYear(r.getFullYear() + passo);
+    caixa.ref = r; carregarCaixa();
+  }
+
+  async function carregarCaixa(silencioso = false) {
+    const { ini, fim, rotulo } = limitesPeriodo(caixa.tipo, caixa.ref);
+    $('#cx-rotulo').textContent = rotulo;
+    $('#cx-prox').disabled = fim > new Date();
+    document.querySelectorAll('[data-cx-tipo]').forEach((b) => { const a = b.dataset.cxTipo === caixa.tipo; b.classList.toggle('ativo', a); b.setAttribute('aria-pressed', String(a)); });
+    if (!silencioso) $('#cx-conteudo').innerHTML = '<p class="dica">Carregando…</p>';
+    try { caixa.dados = await api.caixa(ini, fim); renderCaixa(ini, fim); }
+    catch (e) { $('#cx-conteudo').innerHTML = `<p class="erro">${esc(erroLegivel(e))}</p>`; }
+  }
+
+  function formaDe(p) {
+    if (p.forma_pagamento === 'entrega') return { dinheiro: 'Dinheiro na entrega', cartao: 'Cartão na entrega', pix: 'Pix na entrega' }[p.pagamento_detalhe?.entrega_tipo] || 'Na entrega';
+    return { pix: 'Pix online', cartao: 'Cartão online', mercadopago: 'Mercado Pago' }[p.forma_pagamento] || 'Online';
+  }
+
+  function grupos(ini, fim, vendas) {
+    // barras do gráfico: horas no dia, dias na semana/mês, meses no ano
+    const g = [];
+    if (caixa.tipo === 'dia') {
+      // horas na ordem da noite de trabalho (17h, 18h … 23h, 0h, 1h …)
+      const pos = (h) => (h - CORTE + 24) % 24;
+      const horas = vendas.map((p) => pos(new Date(p.criado_em).getHours()));
+      const de = Math.min(pos(17), ...horas), ate = Math.max(pos(23), ...horas);
+      for (let i = de; i <= ate; i++) g.push({ rot: `${(i + CORTE) % 24}h`, v: 0, chave: i });
+      vendas.forEach((p) => { const x = g.find((b) => b.chave === pos(new Date(p.criado_em).getHours())); if (x) x.v += Number(p.total); });
+    } else if (caixa.tipo === 'ano') {
+      for (let m = 0; m < 12; m++) g.push({ rot: MES_CURTO[m], v: 0, chave: m });
+      vendas.forEach((p) => { g[turno(p.criado_em).getMonth()].v += Number(p.total); });
+    } else {
+      for (let d = turno(ini); d < turno(fim); d.setDate(d.getDate() + 1)) g.push({ rot: caixa.tipo === 'semana' ? DIA_SEM[d.getDay()] : String(d.getDate()), v: 0, chave: d.toDateString() });
+      vendas.forEach((p) => { const x = g.find((b) => b.chave === turno(p.criado_em).toDateString()); if (x) x.v += Number(p.total); });
+    }
+    return g;
+  }
+
+  function renderCaixa(ini, fim) {
+    const todos = caixa.dados;
+    const vendas = todos.filter((p) => VENDIDOS.includes(p.status));
+    const lixo = todos.filter(podeExcluir);
+    const soma = (l) => l.reduce((s, p) => s + Number(p.total || 0), 0);
+    const total = soma(vendas);
+    const online = vendas.filter((p) => p.forma_pagamento !== 'entrega');
+    const entrega = vendas.filter((p) => p.forma_pagamento === 'entrega');
+    const porTipo = (t) => entrega.filter((p) => (p.pagamento_detalhe?.entrega_tipo || '') === t);
+    const taxas = vendas.reduce((s, p) => s + Number(p.taxa_entrega || 0), 0);
+    const barras = grupos(ini, fim, vendas);
+    const maior = Math.max(1, ...barras.map((b) => b.v));
+    const quando = (p) => { const d = new Date(p.criado_em); return `${caixa.tipo === 'dia' ? '' : `${dd(d)} `}${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+    const linha = (p, botao) => `<li class="cx-ped${botao ? ' cx-ped-cancelado' : ''}">
+        <span class="cx-ped-num">#${esc(p.numero)}</span>
+        <span class="cx-ped-info"><strong>${esc(p.cliente_nome)}</strong><small>${esc(quando(p))} · ${esc(botao ? ({ cancelado: 'Cancelado', pagamento_recusado: 'Pagamento recusado', aguardando_pagamento: 'Pagamento não concluído' }[p.status]) : formaDe(p))}</small></span>
+        <span class="cx-ped-valor">${brl(p.total)}</span>
+        ${botao ? `<button type="button" class="btn-perigo cx-excluir" data-cx-excluir="${esc(p.id)}">Excluir</button>` : ''}
+      </li>`;
+    const mostra = (l) => (l.length > 150 ? l.slice(0, 150) : l);
+
+    $('#cx-conteudo').innerHTML = `
+      <div class="cx-total">
+        <span>Total vendido</span>
+        <strong>${brl(total)}</strong>
+        <small>${vendas.length} ${vendas.length === 1 ? 'pedido' : 'pedidos'}${vendas.length ? ` · ticket médio ${brl(total / vendas.length)}` : ''}</small>
+      </div>
+      <div class="cx-grade">
+        <div class="cx-card"><span>Online · Mercado Pago</span><strong>${brl(soma(online))}</strong><small>${online.length} ${online.length === 1 ? 'pedido' : 'pedidos'} · cai na conta do Mercado Pago</small></div>
+        <div class="cx-card"><span>Recebido na entrega</span><strong>${brl(soma(entrega))}</strong><small>${entrega.length} ${entrega.length === 1 ? 'pedido' : 'pedidos'}</small></div>
+      </div>
+      <ul class="cx-detalhe">
+        <li><span>Pix online</span><b>${brl(soma(online.filter((p) => p.forma_pagamento === 'pix')))}</b></li>
+        <li><span>Cartão online</span><b>${brl(soma(online.filter((p) => p.forma_pagamento !== 'pix')))}</b></li>
+        <li><span>Dinheiro na entrega</span><b>${brl(soma(porTipo('dinheiro')))}</b></li>
+        <li><span>Pix na entrega</span><b>${brl(soma(porTipo('pix')))}</b></li>
+        <li><span>Cartão na entrega (maquininha)</span><b>${brl(soma(porTipo('cartao')))}</b></li>
+        <li class="cx-sep"><span>Desses, taxas de entrega</span><b>${brl(taxas)}</b></li>
+      </ul>
+      <p class="dica">O Mercado Pago desconta a tarifa dele dos pagamentos online. O valor que sobra, já sem a tarifa, aparece no app do Mercado Pago. O dia do caixa vai das 6h às 6h, para os pedidos depois da meia-noite contarem na noite certa.</p>
+      ${vendas.length ? `<div class="cx-grafico" role="img" aria-label="Vendas do período">
+        ${barras.map((b) => `<div class="cx-barra" title="${esc(b.rot)}: ${brl(b.v)}"><div class="cx-barra-v" style="height:${Math.round((b.v / maior) * 100)}%"></div><span>${esc(b.rot)}</span></div>`).join('')}
+      </div>` : '<p class="vazio-cx">Nenhuma venda neste período.</p>'}
+      ${vendas.length ? `<details class="cx-lista"><summary>Ver os ${vendas.length} pedidos vendidos</summary><ul>${mostra(vendas).map((p) => linha(p, false)).join('')}</ul>${vendas.length > 150 ? '<p class="dica">Mostrando os 150 mais recentes.</p>' : ''}</details>` : ''}
+      <div class="cx-cancelados">
+        <div class="cx-cancelados-topo"><h3>Cancelados e não concluídos</h3>${lixo.length > 1 ? `<button type="button" class="btn-perigo" id="cx-excluir-todos">Excluir todos (${lixo.length})</button>` : ''}</div>
+        <p class="dica">Esses pedidos não entram no total. Excluir apaga de vez e não tem como desfazer.</p>
+        ${lixo.length ? `<ul>${mostra(lixo).map((p) => linha(p, true)).join('')}</ul>` : '<p class="vazio-cx">Nada para limpar neste período.</p>'}
+      </div>`;
+  }
+
+  async function excluirDoCaixa(ids, botao, textoOriginal) {
+    if (excluirArmadoCx !== botao) {
+      excluirArmadoCx = botao; botao.textContent = 'Toque de novo para excluir';
+      setTimeout(() => { if (excluirArmadoCx === botao) { excluirArmadoCx = null; if (botao.isConnected) botao.textContent = textoOriginal; } }, 4000);
+      return;
+    }
+    excluirArmadoCx = null; botao.disabled = true; botao.textContent = 'Excluindo…';
+    try {
+      const apagados = await api.excluirPedidos(ids);
+      const n = Array.isArray(apagados) ? apagados.length : ids.length;
+      avisar(n ? (n === 1 ? 'Pedido excluído.' : `${n} pedidos excluídos.`) : 'Nada foi excluído. Rode o SQL da atualização do Caixa no Supabase.', !n);
+      await carregarCaixa(true);
+    } catch (e) { avisar(erroLegivel(e), true); botao.disabled = false; botao.textContent = textoOriginal; }
+  }
+
+  document.querySelectorAll('[data-cx-tipo]').forEach((b) => b.addEventListener('click', () => { caixa.tipo = b.dataset.cxTipo; caixa.ref = turno(Date.now()); carregarCaixa(); }));
+  $('#cx-ant').addEventListener('click', () => moverPeriodo(-1));
+  $('#cx-prox').addEventListener('click', () => moverPeriodo(1));
+  $('#cx-conteudo').addEventListener('click', (e) => {
+    const um = e.target.closest('[data-cx-excluir]');
+    if (um) return excluirDoCaixa([um.dataset.cxExcluir], um, 'Excluir');
+    const todos = e.target.closest('#cx-excluir-todos');
+    if (todos) return excluirDoCaixa(caixa.dados.filter(podeExcluir).map((p) => p.id), todos, todos.textContent);
   });
 
   // ---------- LOJA ----------

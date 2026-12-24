@@ -66,6 +66,7 @@
   <nav class="adm-abas" role="tablist" aria-label="Seções do painel">
     <button role="tab" type="button" id="aba-pedidos" aria-controls="sec-pedidos" aria-selected="true">Pedidos</button>
     <button role="tab" type="button" id="aba-cardapio" aria-controls="sec-cardapio" aria-selected="false">Cardápio</button>
+    <button role="tab" type="button" id="aba-caixa" aria-controls="sec-caixa" aria-selected="false">Caixa</button>
     <button role="tab" type="button" id="aba-loja" aria-controls="sec-loja" aria-selected="false">Loja</button>
   </nav>
 
@@ -86,6 +87,21 @@
       <button class="btn-secundario" type="button" id="btn-adicionais">Adicionais</button>
     </div>
     <div id="lista-produtos"></div>
+  </section>
+
+  <section id="sec-caixa" class="adm-secao" role="tabpanel" aria-labelledby="aba-caixa" hidden>
+    <div class="adm-filas cx-tipos" role="group" aria-label="Período">
+      <button type="button" data-cx-tipo="dia" class="ativo" aria-pressed="true">Dia</button>
+      <button type="button" data-cx-tipo="semana" aria-pressed="false">Semana</button>
+      <button type="button" data-cx-tipo="mes" aria-pressed="false">Mês</button>
+      <button type="button" data-cx-tipo="ano" aria-pressed="false">Ano</button>
+    </div>
+    <div class="cx-nav">
+      <button type="button" class="icone-btn" id="cx-ant" aria-label="Período anterior">‹</button>
+      <h2 id="cx-rotulo" aria-live="polite">Hoje</h2>
+      <button type="button" class="icone-btn" id="cx-prox" aria-label="Próximo período">›</button>
+    </div>
+    <div id="cx-conteudo"></div>
   </section>
 
   <section id="sec-loja" class="adm-secao" role="tabpanel" aria-labelledby="aba-loja" hidden>
@@ -180,6 +196,10 @@
         <input type="checkbox" id="prod-aceita-ad">
         <span class="chave-trilho" aria-hidden="true"></span>
         <span class="chave-texto"><strong>Aceita adicionais</strong><small>O cliente pode escolher extras, como bacon ou cheddar.</small></span>
+      </label>
+      <label class="campo" id="linha-ad-gratis"><span>Adicionais grátis (já inclusos no preço)</span>
+        <input id="prod-ad-gratis" type="number" inputmode="numeric" min="0" max="10" step="1" placeholder="0">
+        <small class="dica" style="margin-top:4px">Ex.: 3 → o cliente escolhe 3 adicionais sem pagar; do 4º em diante, cobra o preço de cada um. Deixe 0 para cobrar todos.</small>
       </label>
       <button type="button" class="btn-perigo" id="btn-excluir">Excluir produto</button>
     </form>
